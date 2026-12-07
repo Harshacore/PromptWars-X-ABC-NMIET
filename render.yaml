@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: pulseclass-plus
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SESSION_SIGNING_SECRET
+        generateValue: true
