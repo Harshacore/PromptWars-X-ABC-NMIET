@@ -11,36 +11,41 @@ interface QrCodeCardProps {
 
 export function QrCodeCard({ code, compact = false }: QrCodeCardProps) {
   const [joinUrl, setJoinUrl] = useState<string>(`/join/${code}`);
-  const [svgMarkup, setSvgMarkup] = useState<string>("");
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    const configuredBase = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
     const origin =
-      typeof window !== "undefined" ? window.location.origin : "https://pulseclass.local";
+      configuredBase && configuredBase.length > 0
+        ? configuredBase
+        : typeof window !== "undefined"
+          ? window.location.origin
+          : "https://pulseclass-plus.onrender.com";
     const fullUrl = `${origin}/join/${code}`;
     setJoinUrl(fullUrl);
 
     let cancelled = false;
-    QRCode.toString(fullUrl, {
-      type: "svg",
-      margin: 1,
-      width: compact ? 132 : 184,
+    QRCode.toDataURL(fullUrl, {
+      errorCorrectionLevel: "M",
+      margin: 4,
+      width: 360,
       color: {
-        dark: "#0f172a",
+        dark: "#000000",
         light: "#ffffff",
       },
     })
-      .then((svg) => {
-        if (!cancelled) setSvgMarkup(svg);
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
       })
       .catch(() => {
-        if (!cancelled) setSvgMarkup("");
+        if (!cancelled) setQrDataUrl("");
       });
 
     return () => {
       cancelled = true;
     };
-  }, [code, compact]);
+  }, [code]);
 
   const handleCopy = async () => {
     try {
@@ -66,16 +71,25 @@ export function QrCodeCard({ code, compact = false }: QrCodeCardProps) {
 
       <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row">
         <div
-          className="shrink-0 overflow-hidden rounded-xl border-2 border-white bg-white p-1.5 shadow-lg"
+          className="shrink-0 rounded-xl border-2 border-white bg-white p-1 shadow-lg"
           aria-label={`QR Code to join room ${code}`}
         >
-          {svgMarkup ? (
-            <div
-              className={compact ? "h-28 w-28" : "h-36 w-36"}
-              dangerouslySetInnerHTML={{ __html: svgMarkup }}
+          {qrDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={qrDataUrl}
+              alt={`Scan QR code to open ${joinUrl}`}
+              className={compact ? "block h-32 w-32 object-contain" : "block h-40 w-40 object-contain"}
+              style={{ imageRendering: "pixelated" }}
             />
           ) : (
-            <div className="flex h-36 w-36 items-center justify-center text-xs font-semibold text-slate-700">
+            <div
+              className={
+                compact
+                  ? "flex h-32 w-32 items-center justify-center text-xs font-semibold text-slate-700"
+                  : "flex h-40 w-40 items-center justify-center text-xs font-semibold text-slate-700"
+              }
+            >
               Room {code}
             </div>
           )}
