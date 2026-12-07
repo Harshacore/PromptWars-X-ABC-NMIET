@@ -1,7 +1,7 @@
 # PulseClass+ — Live Campus Comprehension & Silent Doubt Radar
 
 **Chosen Vertical:** `Campus Environment`  
-**Live Application Link:** _Deploy on Render Web Service using `render.yaml` (see Deployment Instructions below) and paste your live `https://...onrender.com` URL here before final portal submission._
+**Live Application Link:** https://pulseclass-plus.onrender.com
 
 ---
 
@@ -102,7 +102,7 @@ In large offline college classrooms, students frequently get lost mid-lecture—
 Because PulseClass+ uses live **Server-Sent Events (SSE)** for real-time multi-device QR sync, deploying as a persistent Node web service on **Render** works out of the box via the included `render.yaml`:
 1. Push your single `main` branch to GitHub (`Public`, `< 10 MB`).
 2. Go to [dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint** (or **Web Service**) and connect `https://github.com/Harshacore/PromptWars-X-ABC-NMIET`.
-3. Render automatically reads `render.yaml` (`buildCommand: npm ci && npm run build`, `startCommand: npm run start`, `healthCheckPath: /api/health`).
+3. Render automatically reads `render.yaml` (`buildCommand: npm ci --include=dev && npm run build`, `startCommand: npm run start`, `healthCheckPath: /api/health`).
 4. In Render **Environment Variables**, set:
    * `DEMO_ADMIN_PASSWORD` = `Harsha@26040`
    * `GEMINI_API_KEY` = *(your Gemini API key, optional — curated fallback works seamlessly without it)*
