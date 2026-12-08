@@ -3,17 +3,12 @@
 import {
   AlertTriangle,
   ArrowRight,
-  ChevronDown,
-  ChevronUp,
-  Download,
-  History,
   Laptop,
   Monitor,
   Play,
   Plus,
   QrCode,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Users,
@@ -27,6 +22,8 @@ import type { AutoRulesConfig, LectureType, SubjectCourseMemory, TeachingMode } 
 import { AppFooter } from "./PrivacyShieldModal";
 import { SplitScreenDemoModal } from "./SplitScreenDemoModal";
 import { ThemeToggle } from "./ThemeToggle";
+import { CourseMemoryBanner } from "./landing/CourseMemoryBanner";
+import { SmartSettingsDrawer } from "./landing/SmartSettingsDrawer";
 
 interface TopicDraft {
   title: string;
@@ -39,6 +36,10 @@ const SAMPLE_TOPICS: TopicDraft[] = [
   { title: "Time Complexity", hint: "Drop constants & keep dominant Big-O growth term" },
 ];
 
+/**
+ * Landing page and 30-second New Class setup wizard with Teaching Mode cards,
+ * Course Memory, Trap-Topic warnings, and 10-Second Split-Screen Interactive Demo.
+ */
 export function NewClassLanding() {
   const router = useRouter();
   const [teachingMode, setTeachingMode] = useState<TeachingMode>("board");
@@ -62,7 +63,6 @@ export function NewClassLanding() {
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [courseMemory, setCourseMemory] = useState<SubjectCourseMemory | null>(null);
 
-  // Course Memory + Trap-Topic Instincts lookup when subject changes
   useEffect(() => {
     const trimmed = subject.trim();
     if (trimmed.length < 2) {
@@ -71,8 +71,7 @@ export function NewClassLanding() {
     }
 
     let cancelled = false;
-    const localOnly = getMergedSubjectCourseMemory(trimmed, null);
-    setCourseMemory(localOnly);
+    setCourseMemory(getMergedSubjectCourseMemory(trimmed, null));
 
     const timer = window.setTimeout(() => {
       fetch(`/api/course-memory?subject=${encodeURIComponent(trimmed)}`, { cache: "no-store" })
@@ -99,17 +98,9 @@ export function NewClassLanding() {
       if (safeCount === prev.length) return prev;
       if (safeCount < prev.length) return prev.slice(0, safeCount);
       const next = [...prev];
-      while (next.length < safeCount) {
-        next.push({ title: "", hint: "" });
-      }
+      while (next.length < safeCount) next.push({ title: "", hint: "" });
       return next;
     });
-  };
-
-  const handleFillSample = () => {
-    setSubject("Data Structures");
-    setTopics(SAMPLE_TOPICS.map((t) => ({ ...t })));
-    setError(null);
   };
 
   const handleSeedRecapTopic = () => {
@@ -122,13 +113,14 @@ export function NewClassLanding() {
           : [];
     if (focusList.length === 0) return;
 
-    const recapTitle = `4-Min Recap: ${focusList.join(" & ")}`.slice(0, 80);
-    const recapHint = "Seeded from last session's flagged topics".slice(0, 160);
+    const recapTopic: TopicDraft = {
+      title: `4-Min Recap: ${focusList.join(" & ")}`.slice(0, 80),
+      hint: "Seeded from last session's flagged topics",
+    };
 
     setTopics((prev) => {
       const cleaned = prev.filter((t) => t.title.trim().length > 0);
-      const merged = [{ title: recapTitle, hint: recapHint }, ...cleaned].slice(0, 10);
-      return merged.length > 0 ? merged : [{ title: recapTitle, hint: recapHint }];
+      return [recapTopic, ...cleaned].slice(0, 10);
     });
   };
 
@@ -148,10 +140,7 @@ export function NewClassLanding() {
     setError(null);
 
     const cleanedTopics = topics
-      .map((t) => ({
-        title: t.title.trim(),
-        hint: t.hint.trim() || undefined,
-      }))
+      .map((t) => ({ title: t.title.trim(), hint: t.hint.trim() || undefined }))
       .filter((t) => t.title.length > 0);
 
     if (subject.trim().length < 2) {
@@ -177,10 +166,7 @@ export function NewClassLanding() {
           topics: cleanedTopics,
         }),
       });
-      const data = (await res.json()) as {
-        teacherState?: { code: string };
-        error?: string;
-      };
+      const data = (await res.json()) as { teacherState?: { code: string }; error?: string };
       if (!res.ok || !data.teacherState?.code) {
         setError(data.error ?? "Unable to create class session.");
         return;
@@ -190,14 +176,6 @@ export function NewClassLanding() {
       setError("Network error while creating class. Please retry.");
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleStudentJoinSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = joinCode.trim().toUpperCase();
-    if (cleaned.length >= 4) {
-      router.push(`/join/${cleaned}`);
     }
   };
 
@@ -237,7 +215,14 @@ export function NewClassLanding() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <form onSubmit={handleStudentJoinSubmit} className="flex items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleaned = joinCode.trim().toUpperCase();
+              if (cleaned.length >= 4) router.push(`/join/${cleaned}`);
+            }}
+            className="flex items-center gap-2"
+          >
             <label htmlFor="quick-join-code" className="sr-only">
               Student Room Code
             </label>
@@ -263,7 +248,6 @@ export function NewClassLanding() {
       </header>
 
       <main className="relative mx-auto max-w-6xl px-4 pb-8 pt-8 sm:px-6">
-        {/* Compact Hero Strip */}
         <section className="mb-8 grid gap-6 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-7">
             <div className="mb-3 flex flex-wrap gap-2">
@@ -319,7 +303,6 @@ export function NewClassLanding() {
           </div>
         </section>
 
-        {/* New Class Setup Form */}
         <form
           onSubmit={handleCreateClass}
           className="glass-card rounded-3xl p-5 shadow-2xl sm:p-8"
@@ -327,9 +310,7 @@ export function NewClassLanding() {
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-5">
             <div>
-              <h3 className="text-xl font-extrabold text-[var(--text-primary)]">
-                New Class Setup
-              </h3>
+              <h3 className="text-xl font-extrabold text-[var(--text-primary)]">New Class Setup</h3>
               <p className="text-xs text-[var(--text-muted)]">
                 Choose your classroom style, add topics, and generate your live QR room.
               </p>
@@ -345,7 +326,11 @@ export function NewClassLanding() {
               </button>
               <button
                 type="button"
-                onClick={handleFillSample}
+                onClick={() => {
+                  setSubject("Data Structures");
+                  setTopics(SAMPLE_TOPICS.map((t) => ({ ...t })));
+                  setError(null);
+                }}
                 className="pill-cyan inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition hover:brightness-95"
               >
                 <Wand2 className="h-4 w-4" aria-hidden="true" />
@@ -354,7 +339,6 @@ export function NewClassLanding() {
             </div>
           </div>
 
-          {/* Step 1: Teaching Mode Selector Cards */}
           <div className="mt-6">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-bold text-[var(--text-primary)]">
@@ -416,7 +400,6 @@ export function NewClassLanding() {
             </div>
           </div>
 
-          {/* Step 2: Subject & Topics */}
           <div className="mt-7 grid gap-5 md:grid-cols-12">
             <div className="md:col-span-7">
               <label
@@ -459,47 +442,14 @@ export function NewClassLanding() {
             </div>
           </div>
 
-          {/* Course Memory Returning Subject Banner */}
           {courseMemory && (
-            <div className="pill-indigo mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
-              <div className="flex items-start gap-2.5">
-                <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div className="text-xs">
-                  <div className="font-extrabold">
-                    Course Memory: {courseMemory.sessionCount} prior{" "}
-                    {courseMemory.sessionCount === 1 ? "class" : "classes"} saved for{" "}
-                    {courseMemory.subjectName}
-                  </div>
-                  <div className="opacity-90">
-                    Last hardest topic:{" "}
-                    <strong>{courseMemory.lastHardestTopic ?? "All Clear"}</strong>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {(courseMemory.lastFlaggedTopics.length > 0 || courseMemory.lastHardestTopic) && (
-                  <button
-                    type="button"
-                    onClick={handleSeedRecapTopic}
-                    className="min-h-[40px] rounded-xl bg-indigo-600 px-3 text-xs font-extrabold text-white transition hover:brightness-110"
-                  >
-                    Seed Topic 1 with 4-Min Recap
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleExportCourseMarkdown}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-3 text-xs font-bold text-[var(--text-primary)]"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Export Course Markdown</span>
-                </button>
-              </div>
-            </div>
+            <CourseMemoryBanner
+              memory={courseMemory}
+              onSeedRecapTopic={handleSeedRecapTopic}
+              onExportMarkdown={handleExportCourseMarkdown}
+            />
           )}
 
-          {/* Dynamic Topic List */}
           <div className="mt-5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -520,10 +470,7 @@ export function NewClassLanding() {
             {topics.map((topic, index) => {
               const trapMatch = trapMap.get(normalizeTopicKey(topic.title));
               return (
-                <div
-                  key={index}
-                  className="elevated-card space-y-2 rounded-2xl p-3"
-                >
+                <div key={index} className="elevated-card space-y-2 rounded-2xl p-3">
                   <div className="grid items-center gap-3 sm:grid-cols-12">
                     <div className="sm:col-span-5">
                       <label htmlFor={`topic-title-${index}`} className="sr-only">
@@ -604,121 +551,16 @@ export function NewClassLanding() {
             })}
           </div>
 
-          {/* Optional Collapsed Smart Class Settings Drawer */}
-          <div className="mt-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
-            <button
-              type="button"
-              onClick={() => setSmartSettingsOpen((prev) => !prev)}
-              aria-expanded={smartSettingsOpen}
-              className="flex min-h-[48px] w-full items-center justify-between px-4 py-3 text-left"
-            >
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 accent-cyan" aria-hidden="true" />
-                <span className="text-xs font-extrabold text-[var(--text-primary)]">
-                  Smart Class Settings (Optional — Lecture Presets, Auto-Rules &amp; Small Room)
-                </span>
-              </div>
-              {smartSettingsOpen ? (
-                <ChevronUp className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
-              )}
-            </button>
-
-            {smartSettingsOpen && (
-              <div className="space-y-4 border-t border-[var(--border-subtle)] p-4">
-                <div>
-                  <label
-                    htmlFor="lecture-type-select"
-                    className="mb-1.5 block text-xs font-bold text-[var(--text-primary)]"
-                  >
-                    Lecture Type (Context-Aware Student Buttons)
-                  </label>
-                  <select
-                    id="lecture-type-select"
-                    value={lectureType}
-                    onChange={(e) => setLectureType(e.target.value as LectureType)}
-                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-3 text-xs font-semibold text-[var(--text-primary)]"
-                  >
-                    <option value="normal">
-                      Normal Lecture (I&apos;m Lost • Too Fast • Need Example)
-                    </option>
-                    <option value="coding">
-                      Live Coding / Demo (Text Too Small • Scroll Back Up • Explain That Line)
-                    </option>
-                    <option value="revision">
-                      Exam Revision (Need Another Example • Explain Formula • Got It)
-                    </option>
-                  </select>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label
-                    htmlFor="auto-pause-toggle"
-                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] p-3"
-                  >
-                    <input
-                      id="auto-pause-toggle"
-                      type="checkbox"
-                      checked={autoRules.autoPauseNudge}
-                      onChange={(e) =>
-                        setAutoRules((prev) => ({ ...prev, autoPauseNudge: e.target.checked }))
-                      }
-                      className="mt-0.5 h-4 w-4 rounded accent-cyan-500"
-                    />
-                    <div className="text-xs">
-                      <div className="font-bold text-[var(--text-primary)]">Auto Pause Nudge</div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
-                        Shows a gentle 30s pause nudge when &ge;25% signal Too Fast.
-                      </div>
-                    </div>
-                  </label>
-
-                  <label
-                    htmlFor="auto-push-card-toggle"
-                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] p-3"
-                  >
-                    <input
-                      id="auto-push-card-toggle"
-                      type="checkbox"
-                      checked={autoRules.autoPushStudyCard}
-                      onChange={(e) =>
-                        setAutoRules((prev) => ({ ...prev, autoPushStudyCard: e.target.checked }))
-                      }
-                      className="mt-0.5 h-4 w-4 rounded accent-cyan-500"
-                    />
-                    <div className="text-xs">
-                      <div className="font-bold text-[var(--text-primary)]">
-                        Auto-Push Study Card
-                      </div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
-                        Automatically opens Private Mastery Cards when Need Example spikes.
-                      </div>
-                    </div>
-                  </label>
-                </div>
-
-                <label htmlFor="small-room-toggle" className="flex cursor-pointer items-center gap-3">
-                  <input
-                    id="small-room-toggle"
-                    type="checkbox"
-                    checked={smallRoomScaling}
-                    onChange={(e) => setSmallRoomScaling(e.target.checked)}
-                    className="h-5 w-5 rounded accent-cyan-500"
-                  />
-                  <div>
-                    <div className="text-xs font-bold text-[var(--text-primary)]">
-                      Enable Small-Room Scaling (when class size &lt; 10)
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      Protects 1 lone student while letting labs/seminars under 10 trigger Group
-                      Alerts.
-                    </div>
-                  </div>
-                </label>
-              </div>
-            )}
-          </div>
+          <SmartSettingsDrawer
+            open={smartSettingsOpen}
+            lectureType={lectureType}
+            autoRules={autoRules}
+            smallRoomScaling={smallRoomScaling}
+            onToggleOpen={() => setSmartSettingsOpen((prev) => !prev)}
+            onLectureTypeChange={setLectureType}
+            onAutoRulesChange={setAutoRules}
+            onSmallRoomChange={setSmallRoomScaling}
+          />
 
           {error && (
             <div role="alert" className="pill-rose mt-4 rounded-xl px-4 py-3 text-xs font-bold">

@@ -59,7 +59,7 @@ In large offline college classrooms, students frequently get lost mid-lecture—
   1. **Google Gemini API (`@google/genai`):** Generates Private AI Topic Mastery Cards, Quick Check questions, and the 4-Minute Next-Class Recap Plan using `gemini-2.5-flash` with an 8s timeout and deterministic curated fallback if `GEMINI_API_KEY` is unset or slow.
   2. **Google Fonts (`next/font/google`):** Self-hosted `Plus Jakarta Sans` & `JetBrains Mono`.
   3. **Google Calendar Integration:** One-click deep link to schedule the 4-Minute Next-Class Recap Reminder directly in Google Calendar.
-* **Testing:** Vitest (`tests/privacy-shield.test.ts`, `tests/session-engine.test.ts`, `tests/api-routes.test.ts`, `tests/ecc-features.test.ts` — 16 tests passing).
+* **Testing:** Vitest (`tests/privacy-shield.test.ts`, `tests/session-engine.test.ts`, `tests/api-routes.test.ts`, `tests/ecc-features.test.ts`, `tests/auth-and-stream.test.ts` — 19 tests passing).
 
 ---
 

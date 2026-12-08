@@ -569,6 +569,24 @@ export type SubmitSignalResult =
   | { ok: true; studentState: StudentPublicState }
   | { ok: false; status: 404 | 409 | 400; error: string };
 
+function applyDeviceSignal(
+  session: InternalSession,
+  deviceId: string,
+  signal: SignalKind
+): void {
+  session.activeTopicSubmittedDevices.set(deviceId, signal);
+  if (signal === "got_it") {
+    session.activeTopicSignals.got_it = (session.activeTopicSignals.got_it ?? 0) + 1;
+    return;
+  }
+  session.activeTopicStrugglingDevices.add(deviceId);
+  session.activeTopicSignals[signal] += 1;
+}
+
+/**
+ * Records an anonymous student pulse signal for the active topic, enforcing
+ * 1-submission-per-device-per-topic locking and recomputing Auto-Rules.
+ */
 export function submitSignal(params: {
   code: string;
   deviceId: string;
@@ -604,13 +622,7 @@ export function submitSignal(params: {
     };
   }
 
-  session.activeTopicSubmittedDevices.set(params.deviceId, params.signal);
-  if (params.signal === "got_it") {
-    session.activeTopicSignals.got_it = (session.activeTopicSignals.got_it ?? 0) + 1;
-  } else {
-    session.activeTopicStrugglingDevices.add(params.deviceId);
-    session.activeTopicSignals[params.signal] += 1;
-  }
+  applyDeviceSignal(session, params.deviceId, params.signal);
   session.updatedAt = Date.now();
 
   const topicTitle = session.topics[session.currentTopicIndex]?.title ?? "Topic";
@@ -1024,13 +1036,7 @@ function injectDemoSignals(session: InternalSession, signal: SignalKind, count: 
   for (let i = 0; i < count; i += 1) {
     const deviceId = eligible[i];
     if (!deviceId) break;
-    session.activeTopicSubmittedDevices.set(deviceId, signal);
-    if (signal === "got_it") {
-      session.activeTopicSignals.got_it = (session.activeTopicSignals.got_it ?? 0) + 1;
-    } else {
-      session.activeTopicStrugglingDevices.add(deviceId);
-      session.activeTopicSignals[signal] += 1;
-    }
+    applyDeviceSignal(session, deviceId, signal);
   }
 
   const topicTitle = session.topics[session.currentTopicIndex]?.title ?? "Topic";
