@@ -103,15 +103,16 @@ In large offline college classrooms, students frequently get lost mid-lecture—
 
 ---
 
-## 8. Deploying Live on Render (Free Web Service)
-Because PulseClass+ uses live **Server-Sent Events (SSE)** for real-time multi-device QR sync, deploying as a persistent Node web service on **Render** works out of the box via the included `render.yaml`:
-1. Push your single `main` branch to GitHub (`Public`, `< 10 MB`).
-2. Go to [dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint** (or **Web Service**) and connect `https://github.com/Harshacore/PromptWars-X-ABC-NMIET`.
-3. Render automatically reads `render.yaml` (`buildCommand: npm ci --include=dev && npm run build`, `startCommand: npm run start`, `healthCheckPath: /api/health`).
-4. In Render **Environment Variables**, set:
-   * `DEMO_ADMIN_PASSWORD` = *(set your strong secret password for the hidden Demo Admin drawer)*
-   * `GEMINI_API_KEY` = *(your Gemini API key, optional — curated fallback works seamlessly without it)*
-5. Click **Deploy**, wait for the green `Live` badge, and test your public `https://` URL on both desktop and phone!
+## 8. Production Deployment
+PulseClass+ requires a persistent Node.js server runtime so live **Server-Sent Events (SSE)** streams and active session state remain consistent across connected student devices. The repository includes `render.yaml` for standard Node hosting:
+
+* **Build Command:** `npm ci --include=dev && npm run build`
+* **Start Command:** `npm run start`
+* **Health Check Endpoint:** `/api/health`
+* **Environment Variables:**
+  * `DEMO_ADMIN_PASSWORD`: Required secret enabling the protected Demo Admin drawer
+  * `SESSION_SIGNING_SECRET`: Secret key used to HMAC-sign `HttpOnly` admin cookies
+  * `GEMINI_API_KEY`: Optional Google Gemini API key (falls back to curated guides if omitted)
 
 ---
 
