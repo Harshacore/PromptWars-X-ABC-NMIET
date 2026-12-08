@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Flag,
+  HelpCircle,
   Laptop,
   Maximize2,
   Minimize2,
@@ -21,8 +22,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TeacherPublicState, TeachingMode } from "@/lib/types";
+import type { LectureType, TeacherPublicState, TeachingMode } from "@/lib/types";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 import { EndOfClassDashboard } from "./EndOfClassDashboard";
+import { AppFooter } from "./PrivacyShieldModal";
 import { PulseWaveSvg } from "./PulseWaveSvg";
 import { QrCodeCard } from "./QrCodeCard";
 import { ThemeToggle } from "./ThemeToggle";
@@ -39,7 +42,9 @@ interface DocumentPiPWindow extends Window {
 
 function playAlertTone(): void {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -54,13 +59,14 @@ function playAlertTone(): void {
     osc.start();
     osc.stop(ctx.currentTime + 0.36);
   } catch {
-    // Ignore audio context restrictions if user has not interacted yet.
+    // Ignore audio restrictions.
   }
 }
 
 export function TeacherDashboardClient({ initialState }: TeacherDashboardClientProps) {
   const [state, setState] = useState<TeacherPublicState>(initialState);
   const [sseConnected, setSseConnected] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
   const [expandHudAnalytics, setExpandHudAnalytics] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [confirmCheckInOpen, setConfirmCheckInOpen] = useState(false);
@@ -70,11 +76,23 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
 
   const prevAlertRef = useRef<boolean>(initialState.privacyShield.isGroupAlert);
   const floatingWinRef = useRef<Window | null>(null);
+  const confirmDialogRef = useRef<HTMLDivElement>(null);
 
-  // Sync Teacher UI in real time via Server-Sent Events (SSE)
+  useFocusTrap(confirmCheckInOpen, confirmDialogRef, () => setConfirmCheckInOpen(false));
+
+  // Sync Teacher UI via Server-Sent Events (SSE) + /api/health cold-start indicator
   useEffect(() => {
+    let active = true;
+    const wakeTimer = window.setTimeout(() => {
+      if (active) setWakingServer(true);
+    }, 900);
+
     const es = new EventSource(`/api/sessions/${state.code}/stream`);
-    es.onopen = () => setSseConnected(true);
+    es.onopen = () => {
+      window.clearTimeout(wakeTimer);
+      setSseConnected(true);
+      setWakingServer(false);
+    };
     es.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data) as {
@@ -82,8 +100,10 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
           teacherState?: TeacherPublicState;
         };
         if (parsed.type === "session_update" && parsed.teacherState) {
+          window.clearTimeout(wakeTimer);
           setState(parsed.teacherState);
           setSseConnected(true);
+          setWakingServer(false);
         }
       } catch {
         // Ignore malformed SSE frames.
@@ -91,14 +111,23 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
     };
     es.onerror = () => {
       setSseConnected(false);
+      setWakingServer(true);
+      fetch("/api/health", { cache: "no-store" })
+        .then((res) => {
+          if (active && res.ok) setWakingServer(false);
+        })
+        .catch(() => {
+          // Server still waking.
+        });
     };
 
     return () => {
+      active = false;
+      window.clearTimeout(wakeTimer);
       es.close();
     };
   }, [state.code]);
 
-  // Subtle sound chime when Group Alert transitions from calm -> active
   useEffect(() => {
     const nowAlert = state.privacyShield.isGroupAlert;
     if (soundEnabled && nowAlert && !prevAlertRef.current) {
@@ -107,17 +136,6 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
     prevAlertRef.current = nowAlert;
   }, [state.privacyShield.isGroupAlert, soundEnabled]);
 
-  // Close confirmation modal on Escape key
-  useEffect(() => {
-    if (!confirmCheckInOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setConfirmCheckInOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmCheckInOpen]);
-
-  // Render live updates into any open Pop-Out Mini Floating HUD window
   const syncFloatingWindowDom = useCallback((win: Window, nextState: TeacherPublicState) => {
     try {
       if (win.closed) {
@@ -183,7 +201,9 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
       statusBox.style.fontSize = "13px";
       statusBox.style.fontWeight = "700";
       statusBox.style.color = badgeColor;
-      statusBox.textContent = shield.headline;
+      statusBox.textContent = nextState.autoPauseNudgeActive
+        ? `${shield.headline} • Consider a 30-second pause`
+        : shield.headline;
 
       wrapper.append(topRow, topicEl, statusBox);
       doc.body.append(wrapper);
@@ -225,36 +245,39 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
     }
   };
 
-  const handleModeSwitch = async (mode: TeachingMode) => {
-    setBusyAction("mode");
+  const patchSettings = async (updates: {
+    teachingMode?: TeachingMode;
+    lectureType?: LectureType;
+    smallRoomScaling?: boolean;
+  }) => {
+    setBusyAction("settings");
     try {
       const res = await fetch(`/api/sessions/${state.code}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teachingMode: mode }),
+        body: JSON.stringify(updates),
       });
       if (res.ok) {
         const data = (await res.json()) as { teacherState: TeacherPublicState };
         setState(data.teacherState);
-        setExpandHudAnalytics(false);
+        if (updates.teachingMode) setExpandHudAnalytics(false);
       }
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handleToggleSmallRoom = async () => {
-    setBusyAction("smallRoom");
+  const handleLaunchQuickCheck = async () => {
+    setBusyAction("quickcheck");
+    setErrorBanner(null);
     try {
-      const res = await fetch(`/api/sessions/${state.code}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ smallRoomScaling: !state.smallRoomScaling }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { teacherState: TeacherPublicState };
-        setState(data.teacherState);
+      const res = await fetch(`/api/sessions/${state.code}/quick-check`, { method: "POST" });
+      const data = (await res.json()) as { teacherState?: TeacherPublicState; error?: string };
+      if (!res.ok) {
+        setErrorBanner(data.error ?? "Unable to launch Quick Check.");
+        return;
       }
+      if (data.teacherState) setState(data.teacherState);
     } finally {
       setBusyAction(null);
     }
@@ -320,45 +343,42 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
 
   const ambientAura =
     shield.statusLevel === "group_alert"
-      ? "from-rose-600/25 via-pink-600/10 to-transparent"
+      ? "from-rose-600/20 via-pink-600/10 to-transparent"
       : shield.statusLevel === "watch"
         ? "from-amber-500/20 via-orange-500/10 to-transparent"
-        : "from-emerald-500/20 via-cyan-500/10 to-transparent";
+        : "from-emerald-500/15 via-cyan-500/10 to-transparent";
 
   const statusPillStyle =
     shield.statusLevel === "group_alert"
-      ? "border-rose-400/60 bg-rose-500/20 text-rose-200"
+      ? "pill-rose"
       : shield.statusLevel === "watch"
-        ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
-        : "border-emerald-400/60 bg-emerald-500/20 text-emerald-200";
+        ? "pill-amber"
+        : "pill-emerald";
 
-  // Presence dots (cap visual DOM dots at 48 + overflow count)
   const visibleDotsCount = Math.min(48, state.totalJoined);
   const dotColors = [
-    "bg-cyan-400",
-    "bg-indigo-400",
-    "bg-emerald-400",
-    "bg-violet-400",
-    "bg-sky-400",
+    "bg-cyan-500",
+    "bg-indigo-500",
+    "bg-emerald-500",
+    "bg-violet-500",
+    "bg-sky-500",
   ];
 
   const showCompactHud =
     state.phase !== "ended" && state.teachingMode === "projector" && !expandHudAnalytics;
 
   return (
-    <div className="relative min-h-screen overflow-hidden pb-16">
-      {/* Dynamic Ambient Status Aura */}
+    <div className="relative min-h-screen overflow-hidden pb-6">
       <div
         className={`pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b ${ambientAura} transition-colors duration-700`}
         aria-hidden="true"
       />
 
-      {/* Top Navigation & Mode Toolbar */}
       <header className="relative mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 pt-5 sm:px-6">
         <div className="flex items-center gap-3">
           <Link
             href="/"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 text-white shadow-md"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-md"
             aria-label="Back to PulseClass+ Home"
           >
             <Sparkles className="h-5 w-5" aria-hidden="true" />
@@ -368,18 +388,21 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
               <h1 className="text-lg font-extrabold tracking-tight text-[var(--text-primary)]">
                 {state.subject}
               </h1>
-              <span className="font-mono-code rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-indigo-300">
+              <span className="font-mono-code pill-indigo rounded-lg px-2 py-0.5 text-xs font-bold">
                 {state.code}
               </span>
               <span
+                aria-live="polite"
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                  sseConnected
-                    ? "bg-emerald-500/15 text-emerald-300"
-                    : "bg-amber-500/15 text-amber-300"
+                  sseConnected ? "pill-emerald" : "pill-amber"
                 }`}
               >
                 <Radio className="h-3 w-3" aria-hidden="true" />
-                {sseConnected ? "Live SSE Sync" : "Syncing..."}
+                {sseConnected
+                  ? "Live SSE Sync"
+                  : wakingServer
+                    ? "Waking up classroom server..."
+                    : "Syncing..."}
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
@@ -399,7 +422,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
               >
                 <button
                   type="button"
-                  onClick={() => handleModeSwitch("board")}
+                  onClick={() => patchSettings({ teachingMode: "board" })}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${
                     state.teachingMode === "board"
                       ? "bg-indigo-600 text-white shadow"
@@ -411,7 +434,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleModeSwitch("projector")}
+                  onClick={() => patchSettings({ teachingMode: "projector" })}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${
                     state.teachingMode === "projector"
                       ? "bg-violet-600 text-white shadow"
@@ -423,14 +446,30 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 </button>
               </div>
 
+              <div>
+                <label htmlFor="live-lecture-type" className="sr-only">
+                  Lecture Type Preset
+                </label>
+                <select
+                  id="live-lecture-type"
+                  value={state.lectureType}
+                  onChange={(e) => patchSettings({ lectureType: e.target.value as LectureType })}
+                  className="min-h-[44px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--text-primary)]"
+                >
+                  <option value="normal">Normal Lecture</option>
+                  <option value="coding">Live Coding / Demo</option>
+                  <option value="revision">Exam Revision</option>
+                </select>
+              </div>
+
               <button
                 type="button"
-                onClick={handleToggleSmallRoom}
+                onClick={() => patchSettings({ smallRoomScaling: !state.smallRoomScaling })}
                 disabled={busyAction !== null}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
                   state.smallRoomScaling
-                    ? "border-cyan-400/50 bg-cyan-500/20 text-cyan-200"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                    ? "pill-cyan"
+                    : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
                 }`}
                 title="Adjust Group Alert threshold when total room size is under 10"
               >
@@ -445,7 +484,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 {soundEnabled ? (
-                  <Volume2 className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                  <Volume2 className="h-4 w-4 accent-cyan" aria-hidden="true" />
                 ) : (
                   <VolumeX className="h-4 w-4" aria-hidden="true" />
                 )}
@@ -458,26 +497,39 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
 
       <main className="relative mx-auto mt-6 max-w-7xl space-y-6 px-4 sm:px-6">
         {errorBanner && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-rose-400/50 bg-rose-500/20 px-4 py-3 text-xs font-bold text-rose-200"
-          >
+          <div role="alert" className="pill-rose rounded-2xl px-4 py-3 text-xs font-bold">
             {errorBanner}
+          </div>
+        )}
+
+        {/* Auto-Pause Nudge Hook Banner */}
+        {state.phase === "live" && state.autoPauseNudgeActive && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pill-amber flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-extrabold shadow"
+          >
+            <div className="flex items-center gap-2">
+              <PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Auto-Rule Nudge: Pacing signals spiked — Consider a 30-second pause before moving on.
+              </span>
+            </div>
           </div>
         )}
 
         {state.phase === "ended" ? (
           <EndOfClassDashboard state={state} />
         ) : showCompactHud ? (
-          /* COMPACT ON-SCREEN PRESENTER HUD (Laptop / Projector Mode) */
+          /* COMPACT ON-SCREEN PRESENTER HUD */
           <section className="space-y-5" aria-label="Compact Laptop Presenter HUD">
-            <div className="glass-card rounded-3xl border-2 border-violet-400/40 p-4 shadow-2xl sm:p-5">
+            <div className="glass-card rounded-3xl border-2 border-violet-500/40 p-4 shadow-2xl sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-3">
                   <span
                     role="status"
                     aria-live={shield.isGroupAlert ? "assertive" : "polite"}
-                    className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-extrabold ${statusPillStyle}`}
+                    className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${statusPillStyle}`}
                   >
                     {shield.isGroupAlert ? (
                       <AlertOctagon className="h-4 w-4" aria-hidden="true" />
@@ -487,7 +539,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                     <span>{shield.headline}</span>
                   </span>
 
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-extrabold text-cyan-200">
+                  <span className="pill-cyan inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold">
                     <Users className="h-3.5 w-3.5" aria-hidden="true" />
                     Class Strength: {state.totalJoined} Joined Live
                   </span>
@@ -502,16 +554,18 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                   <button
                     type="button"
                     onClick={openPopOutHud}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/20 px-3.5 text-xs font-bold text-cyan-100 transition hover:bg-cyan-500/30"
+                    className="pill-cyan inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold transition hover:brightness-95"
                   >
                     <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                    <span>{floatingActive ? "HUD Floating Active" : "Pop-Out Mini Floating Window"}</span>
+                    <span>
+                      {floatingActive ? "HUD Floating Active" : "Pop-Out Mini Floating Window"}
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setExpandHudAnalytics(true)}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:border-indigo-400/50"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:border-indigo-500"
                   >
                     <Maximize2 className="h-4 w-4" aria-hidden="true" />
                     <span>Expand Full Analytics</span>
@@ -519,46 +573,67 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 </div>
               </div>
 
-              {/* Compact HUD Action Strip */}
+              {state.activeQuickCheck && state.quickCheckAggregate && (
+                <div className="pill-violet mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold">
+                  <span>
+                    Quick Check Live: {state.activeQuickCheck.question}
+                  </span>
+                  <span>
+                    {state.quickCheckAggregate.totalAnswered} answered •{" "}
+                    {state.quickCheckAggregate.accuracyPct}% accurate
+                  </span>
+                </div>
+              )}
+
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
                 <div className="text-xs text-[var(--text-muted)]">
-                  Join Code: <strong className="font-mono-code text-cyan-300">{state.code}</strong> •
+                  Join Code: <strong className="font-mono-code accent-cyan">{state.code}</strong> •
                   Keep slides or IDE open while monitoring live classroom comprehension.
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {state.phase === "live" && (
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => handleCheckIn("auto")}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-4 text-xs font-extrabold text-white shadow transition hover:brightness-110"
-                    >
-                      <ArrowRightCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>
-                        {state.currentTopicIndex < state.topics.length - 1
-                          ? "Check In & Next Topic"
-                          : "Check In Final Topic"}
-                      </span>
-                    </button>
-                  )}
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={handleLaunchQuickCheck}
+                        className="pill-violet inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold"
+                      >
+                        <HelpCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>Quick 1-Question Check</span>
+                      </button>
 
-                  {state.phase === "live" && (
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={handleLaunchExitCheck}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3.5 text-xs font-bold text-amber-200"
-                    >
-                      <span>Launch Exit Check</span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => handleCheckIn("auto")}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-4 text-xs font-extrabold text-white shadow transition hover:brightness-110"
+                      >
+                        <ArrowRightCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {state.currentTopicIndex < state.topics.length - 1
+                            ? "Check In & Next Topic"
+                            : "Check In Final Topic"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={handleLaunchExitCheck}
+                        className="pill-amber inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold"
+                      >
+                        <span>Launch Exit Check</span>
+                      </button>
+                    </>
                   )}
 
                   <button
                     type="button"
                     disabled={busyAction !== null}
                     onClick={handleEndClass}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/20 px-3.5 text-xs font-bold text-rose-200"
+                    className="pill-rose inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold"
                   >
                     <span>End Class</span>
                   </button>
@@ -587,7 +662,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 <button
                   type="button"
                   onClick={() => setExpandHudAnalytics(false)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-violet-400/50 bg-violet-500/20 px-4 text-xs font-bold text-violet-200"
+                  className="pill-violet inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-xs font-extrabold"
                 >
                   <Minimize2 className="h-4 w-4" aria-hidden="true" />
                   <span>Collapse Back to Presenter HUD Bar</span>
@@ -608,17 +683,18 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 return (
                   <div
                     key={topic.index}
+                    aria-current={isActive ? "step" : undefined}
                     className={`flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
                       isActive
-                        ? "border-cyan-400 bg-gradient-to-r from-indigo-600/35 to-cyan-500/25 text-white shadow-md"
+                        ? "border-cyan-500 bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-md"
                         : isDone
-                          ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                          ? "pill-emerald"
                           : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                     }`}
                   >
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-black/25 text-[11px] font-extrabold">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-black/20 text-[11px] font-extrabold">
                       {isDone ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
                         idx + 1
                       )}
@@ -626,7 +702,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                     <span>{topic.title}</span>
                     {completed?.flaggedForReview && (
                       <Flag
-                        className="h-3.5 w-3.5 text-amber-300"
+                        className="h-3.5 w-3.5 accent-amber"
                         aria-label="Quietly flagged for end-of-class review"
                       />
                     )}
@@ -635,32 +711,51 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
               })}
 
               {state.phase === "exit_check" && (
-                <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/60 bg-amber-500/20 px-3.5 py-2 text-xs font-extrabold text-amber-200">
+                <div className="pill-amber flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold">
                   <span>60s Exit Check Active ({state.exitCheckTotalVotes} votes)</span>
                 </div>
               )}
             </nav>
 
+            {/* Live Quick 1-Question Check Aggregate Card */}
+            {state.phase === "live" && state.activeQuickCheck && state.quickCheckAggregate && (
+              <div
+                aria-live="polite"
+                className="pill-violet flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5"
+              >
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider">
+                    30-Second Quick Check Active ({state.activeQuickCheck.source === "gemini" ? "Gemini AI" : "Curated"})
+                  </div>
+                  <div className="text-sm font-extrabold">{state.activeQuickCheck.question}</div>
+                </div>
+                <div className="flex items-center gap-3 text-xs font-extrabold">
+                  <span>{state.quickCheckAggregate.totalAnswered} answered</span>
+                  <span className="rounded-xl bg-black/15 px-3 py-1">
+                    {state.quickCheckAggregate.accuracyPct}% accurate
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Primary Bento Grid */}
             <div className="grid gap-6 lg:grid-cols-12">
-              {/* Left 8 Columns: Shield Status + Strength + Pulse Wave */}
               <div className="space-y-6 lg:col-span-8">
-                {/* No-Shaming Shield & Status Hero Card */}
                 <div
                   role="status"
                   aria-live={shield.isGroupAlert ? "assertive" : "polite"}
                   className={`glass-card rounded-3xl border-2 p-6 shadow-2xl transition-colors duration-500 ${
                     shield.isGroupAlert
-                      ? "border-rose-400/70 bg-rose-950/30"
+                      ? "border-rose-500/70"
                       : shield.statusLevel === "watch"
-                        ? "border-amber-400/60 bg-amber-950/20"
-                        : "border-emerald-400/40"
+                        ? "border-amber-500/60"
+                        : "border-emerald-500/40"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
                       <span
-                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold ${statusPillStyle}`}
+                        className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-extrabold ${statusPillStyle}`}
                       >
                         {shield.isGroupAlert ? (
                           <AlertOctagon className="h-4 w-4" aria-hidden="true" />
@@ -682,9 +777,11 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                       <p className="mt-1.5 text-sm text-[var(--text-secondary)]">{shield.subtext}</p>
 
                       {state.pausedForExample && (
-                        <div className="mt-3 inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-amber-200">
+                        <div className="pill-amber mt-3 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold">
                           <PauseCircle className="h-4 w-4" aria-hidden="true" />
-                          <span>Paused on Topic {state.currentTopicIndex + 1} for quick example</span>
+                          <span>
+                            Paused on Topic {state.currentTopicIndex + 1} for quick example
+                          </span>
                         </div>
                       )}
                     </div>
@@ -693,17 +790,16 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                       <div className="text-xs font-semibold text-[var(--text-muted)]">
                         Active Topic ({state.currentTopicIndex + 1} of {state.topics.length})
                       </div>
-                      <div className="text-lg font-extrabold text-cyan-300">
+                      <div className="text-lg font-extrabold accent-cyan">
                         {currentTopic?.title ?? "Completed"}
                       </div>
                     </div>
                   </div>
 
-                  {/* Comprehension vs Shielded Breakdown */}
                   <div className="mt-5">
                     {shield.hideExactNumbers ? (
-                      <div className="elevated-card flex items-center justify-between rounded-2xl px-4 py-3 text-xs">
-                        <span className="font-semibold text-emerald-300">
+                      <div className="elevated-card flex items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs">
+                        <span className="font-bold accent-emerald">
                           Silence = Understanding active — individual &amp; small-group signals are
                           privately protected with AI textbook cards.
                         </span>
@@ -714,15 +810,15 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                     ) : (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between text-xs font-bold">
-                          <span className="text-emerald-300">
+                          <span className="accent-emerald">
                             Understanding (Silent): {shield.visibleUnderstandingCount ?? 0} students
                           </span>
-                          <span className="text-rose-300">
+                          <span className="accent-rose">
                             Requesting Clarity: {shield.visibleStrugglingCount ?? 0} students (
                             {shield.strugglePctExact}%)
                           </span>
                         </div>
-                        <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-900/70">
+                        <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-900/30">
                           <div
                             className="bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
                             style={{
@@ -736,13 +832,13 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                         </div>
                         {shield.visibleSignals && (
                           <div className="flex flex-wrap gap-2 text-xs">
-                            <span className="rounded-lg bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-200">
-                              I&apos;m Lost: {shield.visibleSignals.lost}
+                            <span className="pill-rose rounded-lg px-2.5 py-1 font-bold">
+                              Lost / Clarity: {shield.visibleSignals.lost}
                             </span>
-                            <span className="rounded-lg bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200">
+                            <span className="pill-amber rounded-lg px-2.5 py-1 font-bold">
                               Too Fast: {shield.visibleSignals.fast}
                             </span>
-                            <span className="rounded-lg bg-indigo-500/20 px-2.5 py-1 font-semibold text-indigo-200">
+                            <span className="pill-indigo rounded-lg px-2.5 py-1 font-bold">
                               Need Example: {shield.visibleSignals.example}
                             </span>
                           </div>
@@ -752,7 +848,6 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                   </div>
                 </div>
 
-                {/* Live Class Pulse Seismograph Wave */}
                 <PulseWaveSvg
                   points={state.pulseHistory}
                   statusLevel={shield.statusLevel}
@@ -760,19 +855,17 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 />
               </div>
 
-              {/* Right 4 Columns: Live Strength Presence + QR Card */}
               <div className="space-y-6 lg:col-span-4">
-                {/* Live Class Joining Strength Card */}
                 <div className="glass-card rounded-3xl p-5 shadow-xl">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       Live Class Joining Strength
                     </span>
-                    <Users className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                    <Users className="h-4 w-4 accent-cyan" aria-hidden="true" />
                   </div>
 
                   <div className="mt-2 flex items-baseline gap-2" aria-live="polite">
-                    <span className="bg-gradient-to-r from-cyan-300 via-indigo-300 to-violet-300 bg-clip-text text-4xl font-extrabold text-transparent">
+                    <span className="bg-gradient-to-r from-cyan-500 via-indigo-500 to-violet-500 bg-clip-text text-4xl font-extrabold text-transparent">
                       {state.totalJoined}
                     </span>
                     <span className="text-sm font-bold text-[var(--text-secondary)]">
@@ -780,7 +873,6 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                     </span>
                   </div>
 
-                  {/* Animated Glowing Presence Dots */}
                   <div
                     className="mt-4 flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
                     aria-label={`${state.totalJoined} connected student devices`}
@@ -800,7 +892,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                           />
                         ))}
                         {state.totalJoined > visibleDotsCount && (
-                          <span className="ml-1 rounded-full bg-indigo-500/25 px-2 py-0.5 text-[11px] font-bold text-indigo-200">
+                          <span className="pill-indigo ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold">
                             +{state.totalJoined - visibleDotsCount}
                           </span>
                         )}
@@ -809,7 +901,6 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                   </div>
                 </div>
 
-                {/* Scannable QR Code Card */}
                 <QrCodeCard code={state.code} />
               </div>
             </div>
@@ -818,43 +909,53 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
             <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-4 sm:p-5">
               <div className="text-xs text-[var(--text-secondary)]">
                 {state.phase === "live"
-                  ? "Review live pulse, then click Check In & Next Topic to snapshot stats & unlock student phones."
+                  ? "Review live pulse, launch an optional Quick Check, or click Check In & Next Topic."
                   : "60-second Exit Check is live on student phones! End Class when ready to view the Difficulty Report."}
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 {state.phase === "live" && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => handleCheckIn("auto")}
-                    className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 px-5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    <ArrowRightCircle className="h-5 w-5" aria-hidden="true" />
-                    <span>
-                      {state.currentTopicIndex < state.topics.length - 1
-                        ? "Check In & Next Topic"
-                        : "Check In & Launch Exit Check"}
-                    </span>
-                  </button>
-                )}
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleLaunchQuickCheck}
+                      className="pill-violet inline-flex min-h-[48px] items-center gap-2 rounded-2xl px-4 text-xs font-extrabold transition hover:brightness-95 disabled:opacity-50"
+                    >
+                      <HelpCircle className="h-4 w-4" aria-hidden="true" />
+                      <span>Quick 1-Question Check</span>
+                    </button>
 
-                {state.phase === "live" && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={handleLaunchExitCheck}
-                    className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/20 px-4 text-xs font-extrabold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
-                  >
-                    <span>Launch Exit Check</span>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => handleCheckIn("auto")}
+                      className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 px-5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      <ArrowRightCircle className="h-5 w-5" aria-hidden="true" />
+                      <span>
+                        {state.currentTopicIndex < state.topics.length - 1
+                          ? "Check In & Next Topic"
+                          : "Check In & Launch Exit Check"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleLaunchExitCheck}
+                      className="pill-amber inline-flex min-h-[48px] items-center gap-2 rounded-2xl px-4 text-xs font-extrabold transition hover:brightness-95 disabled:opacity-50"
+                    >
+                      <span>Launch Exit Check</span>
+                    </button>
+                  </>
                 )}
 
                 <button
                   type="button"
                   disabled={busyAction !== null}
                   onClick={handleEndClass}
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-rose-400/60 bg-rose-500/20 px-5 text-xs font-extrabold text-rose-100 transition hover:bg-rose-500/35 disabled:opacity-50"
+                  className="pill-rose inline-flex min-h-[48px] items-center gap-2 rounded-2xl px-5 text-xs font-extrabold transition hover:brightness-95 disabled:opacity-50"
                 >
                   <span>End Class</span>
                 </button>
@@ -864,6 +965,8 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
         )}
       </main>
 
+      <AppFooter />
+
       {/* Accessible Group-Alert Check-In Gate Confirmation Dialog */}
       {confirmCheckInOpen && (
         <div
@@ -872,18 +975,24 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
           aria-modal="true"
           aria-labelledby="checkin-gate-title"
         >
-          <div className="glass-card w-full max-w-lg rounded-3xl border-2 border-rose-400/60 p-6 shadow-2xl">
+          <div
+            ref={confirmDialogRef}
+            className="glass-card w-full max-w-lg rounded-3xl border-2 border-rose-500/60 p-6 shadow-2xl"
+          >
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-500/25 text-rose-300">
+              <div className="pill-rose flex h-11 w-11 items-center justify-center rounded-2xl">
                 <AlertOctagon className="h-6 w-6" aria-hidden="true" />
               </div>
               <div>
-                <h2 id="checkin-gate-title" className="text-lg font-extrabold text-[var(--text-primary)]">
+                <h2
+                  id="checkin-gate-title"
+                  className="text-lg font-extrabold text-[var(--text-primary)]"
+                >
                   Group Alert Active on {currentTopic?.title}
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  {shield.strugglingCountExact} of {shield.totalJoined} students ({shield.strugglePctExact}
-                  %) signaled they need clarity before moving on.
+                  {shield.strugglingCountExact} of {shield.totalJoined} students (
+                  {shield.strugglePctExact}%) signaled they need clarity before moving on.
                 </p>
               </div>
             </div>
@@ -903,7 +1012,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => handleCheckIn("advance_and_flag")}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-amber-400/60 bg-amber-500/20 px-4 text-sm font-extrabold text-amber-100 transition hover:bg-amber-500/30"
+                className="pill-amber inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-extrabold transition hover:brightness-95"
               >
                 <Flag className="h-5 w-5" aria-hidden="true" />
                 <span>Move to Next Topic &amp; Flag for Review</span>

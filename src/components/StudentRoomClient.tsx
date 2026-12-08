@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Lightbulb,
   Lock,
+  Radio,
   Shield,
   Sparkles,
   Wrench,
@@ -18,10 +19,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DemoActionKind,
+  LectureButtonPreset,
   SignalKind,
   StudentPublicState,
   StudyGuidePayload,
 } from "@/lib/types";
+import { useFocusTrap } from "@/lib/use-focus-trap";
+import { LECTURE_PRESETS } from "@/lib/validators";
+import { AppFooter } from "./PrivacyShieldModal";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface StudentRoomClientProps {
@@ -45,22 +50,41 @@ function getOrCreateDeviceId(): string {
   }
 }
 
+function getButtonGradient(tone: LectureButtonPreset["tone"]): string {
+  switch (tone) {
+    case "rose":
+      return "from-rose-600 via-pink-600 to-rose-500 shadow-rose-500/25";
+    case "amber":
+      return "from-amber-500 via-orange-500 to-amber-600 shadow-amber-500/25";
+    case "emerald":
+      return "from-emerald-600 via-teal-600 to-emerald-500 shadow-emerald-500/25";
+    default:
+      return "from-indigo-600 via-violet-600 to-purple-600 shadow-indigo-500/25";
+  }
+}
+
+function PresetIcon({ kind }: { kind: SignalKind }) {
+  if (kind === "fast") return <Zap className="h-7 w-7" aria-hidden="true" />;
+  if (kind === "example") return <Lightbulb className="h-7 w-7" aria-hidden="true" />;
+  if (kind === "got_it") return <CheckCircle2 className="h-7 w-7" aria-hidden="true" />;
+  return <HelpCircle className="h-7 w-7" aria-hidden="true" />;
+}
+
 export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
   const [state, setState] = useState<StudentPublicState>(initialState);
   const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
 
-  // 7-second cancel/undo ring state
   const [pendingSignal, setPendingSignal] = useState<SignalKind | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(COUNTDOWN_SECONDS);
   const [submitting, setSubmitting] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
-  // Private AI Topic Mastery Card state
   const [studyGuide, setStudyGuide] = useState<StudyGuidePayload | null>(null);
   const [studyGuideLoading, setStudyGuideLoading] = useState(false);
   const [studyGuideOpen, setStudyGuideOpen] = useState(true);
 
-  // Hidden Demo Admin state
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [demoPassword, setDemoPassword] = useState("");
   const [demoAuthError, setDemoAuthError] = useState<string | null>(null);
@@ -71,6 +95,9 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const deviceIdRef = useRef<string | null>(null);
+  const demoDialogRef = useRef<HTMLDivElement>(null);
+
+  useFocusTrap(demoModalOpen, demoDialogRef, () => setDemoModalOpen(false));
 
   const refreshStudentState = useCallback(async (code: string, devId: string) => {
     try {
@@ -83,7 +110,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
         setState(data.studentState);
       }
     } catch {
-      // Ignore transient network glitches; next SSE event will resync.
+      // Next SSE event will resync.
     }
   }, []);
 
@@ -113,7 +140,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
     []
   );
 
-  // Register unique Device ID once and check existing demo admin cookie
+  // Register unique Device ID once and check demo admin cookie
   useEffect(() => {
     const id = getOrCreateDeviceId();
     deviceIdRef.current = id;
@@ -131,7 +158,8 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
           if (
             data.studentState.hasSubmittedCurrentTopic &&
             data.studentState.currentTopic &&
-            data.studentState.submittedSignalKind
+            data.studentState.submittedSignalKind &&
+            data.studentState.submittedSignalKind !== "got_it"
           ) {
             void loadStudyGuide(
               data.studentState.subject,
@@ -149,31 +177,81 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
     fetch("/api/demo/auth", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { authenticated?: boolean } | null) => {
-        if (data?.authenticated) {
-          setDemoAuthenticated(true);
-        }
+        if (data?.authenticated) setDemoAuthenticated(true);
       })
       .catch(() => {
-        // Ignore auth check errors.
+        // Ignore.
       });
   }, [initialState.code, loadStudyGuide]);
 
-  // Listen to SSE updates so topic advances, exit checks, and class end reflect live
+  // Real-time SSE sync + /api/health wake detector
   useEffect(() => {
+    let active = true;
+    const wakeTimer = window.setTimeout(() => {
+      if (active) setWakingServer(true);
+    }, 900);
+
     const es = new EventSource(`/api/sessions/${initialState.code}/stream`);
+    es.onopen = () => {
+      window.clearTimeout(wakeTimer);
+      setSseConnected(true);
+      setWakingServer(false);
+    };
     es.onmessage = () => {
+      window.clearTimeout(wakeTimer);
+      setSseConnected(true);
+      setWakingServer(false);
       if (deviceIdRef.current) {
         void refreshStudentState(initialState.code, deviceIdRef.current);
       }
     };
+    es.onerror = () => {
+      setSseConnected(false);
+      setWakingServer(true);
+      fetch("/api/health", { cache: "no-store" })
+        .then((res) => {
+          if (active && res.ok) setWakingServer(false);
+        })
+        .catch(() => {
+          // Server waking.
+        });
+    };
+
     return () => {
+      active = false;
+      window.clearTimeout(wakeTimer);
       es.close();
     };
   }, [initialState.code, refreshStudentState]);
 
-  // Clear pending timer + stale study card when moving to a fresh topic
+  // Auto-Push Study Card hook when Need Example spikes
   useEffect(() => {
-    if (!state.hasSubmittedCurrentTopic) {
+    if (
+      state.autoPushedStudyTopicIndex === state.currentTopicIndex &&
+      state.currentTopic &&
+      !studyGuide &&
+      !studyGuideLoading
+    ) {
+      void loadStudyGuide(
+        state.subject,
+        state.currentTopic.title,
+        state.currentTopic.hint,
+        "example"
+      );
+    }
+  }, [
+    loadStudyGuide,
+    state.autoPushedStudyTopicIndex,
+    state.currentTopic,
+    state.currentTopicIndex,
+    state.subject,
+    studyGuide,
+    studyGuideLoading,
+  ]);
+
+  // Reset pending timer when topic changes
+  useEffect(() => {
+    if (!state.hasSubmittedCurrentTopic && state.autoPushedStudyTopicIndex !== state.currentTopicIndex) {
       setStudyGuide(null);
     }
     if (pendingSignal !== null) {
@@ -184,17 +262,6 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.currentTopicIndex, state.phase]);
 
-  // Escape closes password modal
-  useEffect(() => {
-    if (!demoModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDemoModalOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [demoModalOpen]);
-
-  // Commit signal once 7-second countdown hits zero
   const commitSignal = useCallback(
     async (kind: SignalKind) => {
       const devId = deviceIdRef.current;
@@ -223,7 +290,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
         if (data.studentState) {
           setState(data.studentState);
           const topic = data.studentState.currentTopic;
-          if (topic) {
+          if (topic && kind !== "got_it") {
             void loadStudyGuide(data.studentState.subject, topic.title, topic.hint, kind);
           }
         }
@@ -267,6 +334,26 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
     }
     setPendingSignal(null);
     setSecondsLeft(COUNTDOWN_SECONDS);
+  };
+
+  const handleQuickCheckAnswer = async (selectedIndex: number) => {
+    if (!deviceId || !state.activeQuickCheck || state.hasSubmittedQuickCheck) return;
+    setFeedbackError(null);
+    const res = await fetch(`/api/sessions/${state.code}/quick-check/vote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        deviceId,
+        topicIndex: state.activeQuickCheck.topicIndex,
+        selectedIndex,
+      }),
+    });
+    const data = (await res.json()) as { studentState?: StudentPublicState; error?: string };
+    if (res.ok && data.studentState) {
+      setState(data.studentState);
+    } else if (data.error) {
+      setFeedbackError(data.error);
+    }
   };
 
   const handleExitCheckChoice = async (choice: "clear" | number) => {
@@ -338,19 +425,21 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
     }
   };
 
-  // SVG countdown ring geometry
   const ringRadius = 42;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - secondsLeft / COUNTDOWN_SECONDS);
+  const activePresets = LECTURE_PRESETS[state.lectureType] ?? LECTURE_PRESETS.normal;
+  const showStudyCard =
+    (state.hasSubmittedCurrentTopic && state.submittedSignalKind !== "got_it") ||
+    state.autoPushedStudyTopicIndex === state.currentTopicIndex;
 
   return (
-    <div className="relative min-h-screen overflow-hidden pb-14">
+    <div className="relative min-h-screen overflow-hidden pb-6">
       <div
         className="pointer-events-none absolute -top-28 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-indigo-500/20 blur-3xl"
         aria-hidden="true"
       />
 
-      {/* Top Mobile Header with Discreet Top-Left Demo Icon */}
       <header className="relative mx-auto flex max-w-xl items-center justify-between px-4 pt-4">
         <div className="flex items-center gap-2">
           <button
@@ -365,7 +454,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
             }}
             aria-label="Demo mode controls"
             title="Demo"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] transition hover:border-indigo-400/50 hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] transition hover:border-indigo-500 hover:text-[var(--text-primary)]"
           >
             <Wrench className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -373,7 +462,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-extrabold text-[var(--text-primary)]">PulseClass+</span>
-              <span className="font-mono-code rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-bold text-indigo-300">
+              <span className="font-mono-code pill-indigo rounded-md px-2 py-0.5 text-[11px] font-bold">
                 {state.code}
               </span>
             </div>
@@ -385,16 +474,29 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
       </header>
 
       <main className="relative mx-auto mt-5 max-w-xl space-y-5 px-4">
-        {/* Protected Demo Admin Control Drawer (unlocked only after server auth) */}
+        {!sseConnected && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pill-amber flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-bold"
+          >
+            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {wakingServer ? "Waking up classroom server..." : "Reconnecting live classroom sync..."}
+            </span>
+          </div>
+        )}
+
+        {/* Protected Demo Admin Control Drawer */}
         {demoAuthenticated && demoDrawerOpen && (
           <section
-            className="glass-card rounded-3xl border-2 border-cyan-400/60 p-4 shadow-xl"
+            className="glass-card rounded-3xl border-2 border-cyan-500/60 p-4 shadow-xl"
             aria-label="Demo Admin Control Drawer"
           >
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+                <Lock className="h-4 w-4 accent-cyan" aria-hidden="true" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider accent-cyan">
                   Demo Admin Controls
                 </h2>
               </div>
@@ -402,7 +504,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 onClick={() => setDemoDrawerOpen(false)}
                 aria-label="Close Demo Drawer"
-                className="rounded-lg p-1 text-[var(--text-muted)] hover:text-white"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -413,7 +515,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("join_25", "+25 Virtual Students Join")}
-                className="min-h-[44px] rounded-xl bg-cyan-500/20 px-3 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30"
+                className="pill-cyan min-h-[44px] rounded-xl px-3 text-xs font-extrabold"
               >
                 +25 Virtual Students Join
               </button>
@@ -421,7 +523,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("confused_1", "+1 Confused")}
-                className="min-h-[44px] rounded-xl bg-rose-500/20 px-3 text-xs font-bold text-rose-200 hover:bg-rose-500/30"
+                className="pill-rose min-h-[44px] rounded-xl px-3 text-xs font-extrabold"
               >
                 +1 Confused
               </button>
@@ -429,7 +531,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("confused_5", "+5 Confused")}
-                className="min-h-[44px] rounded-xl bg-rose-500/25 px-3 text-xs font-bold text-rose-100 hover:bg-rose-500/35"
+                className="pill-rose min-h-[44px] rounded-xl px-3 text-xs font-extrabold"
               >
                 +5 Confused
               </button>
@@ -437,7 +539,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("fast_5", "+5 Too Fast")}
-                className="min-h-[44px] rounded-xl bg-amber-500/20 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
+                className="pill-amber min-h-[44px] rounded-xl px-3 text-xs font-extrabold"
               >
                 +5 Too Fast
               </button>
@@ -445,7 +547,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("example_5", "+5 Need Example")}
-                className="min-h-[44px] rounded-xl bg-indigo-500/25 px-3 text-xs font-bold text-indigo-200 hover:bg-indigo-500/35"
+                className="pill-indigo min-h-[44px] rounded-xl px-3 text-xs font-extrabold"
               >
                 +5 Need Example
               </button>
@@ -453,7 +555,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("simulate_exit_check", "Simulate Exit Check")}
-                className="min-h-[44px] rounded-xl bg-violet-500/25 px-3 text-xs font-bold text-violet-200 hover:bg-violet-500/35"
+                className="pill-violet min-h-[44px] rounded-xl px-3 text-xs font-extrabold"
               >
                 Simulate Exit Check
               </button>
@@ -461,14 +563,14 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 disabled={demoBusy}
                 onClick={() => triggerDemoAction("reset_current_topic", "Reset Current Topic")}
-                className="col-span-2 min-h-[44px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--text-secondary)] hover:text-white"
+                className="col-span-2 min-h-[44px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--text-primary)]"
               >
                 Reset Current Topic
               </button>
             </div>
 
             {demoStatusNote && (
-              <p className="mt-2 text-xs font-semibold text-emerald-300" aria-live="polite">
+              <p className="mt-2 text-xs font-bold accent-emerald" aria-live="polite">
                 {demoStatusNote}
               </p>
             )}
@@ -478,7 +580,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
         {/* Active Class & Topic Banner */}
         <section className="glass-card rounded-3xl p-5 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
+            <span className="pill-emerald inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
               <Shield className="h-3.5 w-3.5" aria-hidden="true" />
               100% Anonymous • Zero Login
             </span>
@@ -490,8 +592,8 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
           <h1 className="mt-3 text-xl font-extrabold text-[var(--text-primary)]">{state.subject}</h1>
 
           {state.phase === "live" && state.currentTopic && (
-            <div className="mt-2 rounded-2xl border border-indigo-400/30 bg-indigo-500/15 px-4 py-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+            <div className="pill-indigo mt-2 rounded-2xl px-4 py-3">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider">
                 Topic {state.currentTopicIndex + 1} of {state.topics.length}
               </div>
               <div className="mt-0.5 text-lg font-extrabold text-[var(--text-primary)]">
@@ -507,18 +609,66 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
         </section>
 
         {feedbackError && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-rose-400/50 bg-rose-500/20 px-4 py-3 text-xs font-bold text-rose-200"
-          >
+          <div role="alert" className="pill-rose rounded-2xl px-4 py-3 text-xs font-bold">
             {feedbackError}
           </div>
+        )}
+
+        {/* 30-Second 1-Question Quick Check Card when active */}
+        {state.phase === "live" && state.activeQuickCheck && (
+          <section
+            aria-label="30-Second Quick Check"
+            className="glass-card rounded-3xl border-2 border-violet-500/50 p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="pill-violet rounded-full px-3 py-0.5 text-[11px] font-extrabold">
+                Quick 1-Question Check
+              </span>
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                {state.activeQuickCheck.source === "gemini" ? "Gemini AI" : "Curated"}
+              </span>
+            </div>
+
+            <h2 className="mt-2.5 text-base font-extrabold text-[var(--text-primary)]">
+              {state.activeQuickCheck.question}
+            </h2>
+
+            {state.hasSubmittedQuickCheck && state.quickCheckResult ? (
+              <div className="mt-3 space-y-2">
+                <div
+                  className={`rounded-2xl px-4 py-3 text-xs font-bold ${
+                    state.quickCheckResult.isCorrect ? "pill-emerald" : "pill-amber"
+                  }`}
+                >
+                  {state.quickCheckResult.isCorrect
+                    ? "Spot on! You got it right."
+                    : `Good try — correct option: "${state.activeQuickCheck.options[state.quickCheckResult.correctIndex] ?? ""}"`}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {state.quickCheckResult.explanation}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {state.activeQuickCheck.options.map((opt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleQuickCheckAnswer(idx)}
+                    className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] transition hover:border-violet-500"
+                  >
+                    <span>{opt}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {/* MAIN INTERACTION AREA BY PHASE */}
         {state.phase === "ended" ? (
           <section className="glass-card rounded-3xl p-6 text-center shadow-xl">
-            <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" aria-hidden="true" />
+            <CheckCircle2 className="mx-auto h-10 w-10 accent-emerald" aria-hidden="true" />
             <h2 className="mt-3 text-xl font-extrabold text-[var(--text-primary)]">
               Class Has Ended
             </h2>
@@ -543,11 +693,9 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
             </p>
 
             {state.hasSubmittedExitCheck ? (
-              <div className="mt-4 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-4 text-center">
-                <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-400" aria-hidden="true" />
-                <p className="mt-2 text-sm font-bold text-emerald-200">
-                  Exit Check recorded! You&apos;re all set.
-                </p>
+              <div className="pill-emerald mt-4 rounded-2xl p-4 text-center">
+                <CheckCircle2 className="mx-auto h-7 w-7" aria-hidden="true" />
+                <p className="mt-2 text-sm font-bold">Exit Check recorded! You&apos;re all set.</p>
               </div>
             ) : (
               <div className="mt-4 space-y-2.5">
@@ -556,12 +704,12 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                     key={topic.index}
                     type="button"
                     onClick={() => handleExitCheckChoice(topic.index)}
-                    className="flex min-h-[52px] w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 text-left text-sm font-bold text-[var(--text-primary)] transition hover:border-cyan-400/60"
+                    className="flex min-h-[52px] w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 text-left text-sm font-bold text-[var(--text-primary)] transition hover:border-cyan-500"
                   >
                     <span>
                       {topic.index + 1}. {topic.title}
                     </span>
-                    <span className="text-xs font-semibold text-cyan-300">Tap to vote</span>
+                    <span className="text-xs font-bold accent-cyan">Tap to vote</span>
                   </button>
                 ))}
 
@@ -579,8 +727,9 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
         ) : pendingSignal !== null ? (
           /* 7-SECOND ANIMATED SVG CIRCULAR COUNTDOWN RING */
           <section
-            className="glass-card flex flex-col items-center rounded-3xl p-6 text-center shadow-2xl"
+            role="timer"
             aria-live="polite"
+            className="glass-card flex flex-col items-center rounded-3xl p-6 text-center shadow-2xl"
           >
             <div className="relative flex h-28 w-28 items-center justify-center">
               <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
@@ -589,7 +738,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                   cy="50"
                   r={ringRadius}
                   fill="none"
-                  stroke="rgba(148,163,184,0.22)"
+                  stroke="rgba(148,163,184,0.28)"
                   strokeWidth="8"
                 />
                 <circle
@@ -597,7 +746,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                   cy="50"
                   r={ringRadius}
                   fill="none"
-                  stroke="#22d3ee"
+                  stroke="#0891b2"
                   strokeWidth="8"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
@@ -605,7 +754,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                   className="transition-all duration-700 ease-linear"
                 />
               </svg>
-              <span className="font-mono-code absolute text-2xl font-extrabold text-cyan-300">
+              <span className="font-mono-code absolute text-2xl font-extrabold accent-cyan">
                 {secondsLeft}s
               </span>
             </div>
@@ -620,189 +769,173 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
             <button
               type="button"
               onClick={cancelPendingTimer}
-              className="mt-5 inline-flex min-h-[48px] min-w-[180px] items-center justify-center gap-2 rounded-2xl border border-rose-400/60 bg-rose-500/20 px-6 text-sm font-extrabold text-rose-100 transition hover:bg-rose-500/35"
+              className="pill-rose mt-5 inline-flex min-h-[48px] min-w-[180px] items-center justify-center gap-2 rounded-2xl px-6 text-sm font-extrabold transition hover:brightness-95"
             >
               <X className="h-4 w-4" aria-hidden="true" />
               <span>Cancel</span>
             </button>
           </section>
-        ) : state.hasSubmittedCurrentTopic ? (
-          /* TOPIC LOCKED + PRIVATE AI TOPIC MASTERY CARD */
-          <section className="space-y-4">
-            <div className="glass-card rounded-3xl border border-emerald-400/50 p-5 shadow-xl">
-              <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-300">
-                  <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 className="text-base font-extrabold text-[var(--text-primary)]">
-                    Recorded for Topic {state.currentTopicIndex + 1} — unlocks on next topic
-                  </h2>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Your response is private. If this is just a small doubt, your name and count
-                    stay hidden from the room.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Expandable Private AI Topic Mastery Card */}
-            <div className="glass-card overflow-hidden rounded-3xl border border-violet-400/50 shadow-2xl">
-              <button
-                type="button"
-                onClick={() => setStudyGuideOpen((prev) => !prev)}
-                aria-expanded={studyGuideOpen}
-                className="flex min-h-[56px] w-full items-center justify-between gap-3 bg-gradient-to-r from-indigo-600/30 via-violet-600/25 to-cyan-500/20 px-5 py-4 text-left"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="h-5 w-5 text-cyan-300" aria-hidden="true" />
+        ) : (
+          <div className="space-y-4">
+            {state.hasSubmittedCurrentTopic && (
+              <section className="glass-card rounded-3xl border border-emerald-500/50 p-5 shadow-xl">
+                <div className="flex items-center gap-3">
+                  <div className="pill-emerald flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
+                    <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+                  </div>
                   <div>
-                    <div className="text-sm font-extrabold text-[var(--text-primary)]">
-                      Private AI Topic Mastery Card
-                    </div>
-                    <div className="text-xs text-cyan-200">
-                      {state.subject} — {state.currentTopic?.title}
-                    </div>
+                    <h2 className="text-base font-extrabold text-[var(--text-primary)]">
+                      Recorded for Topic {state.currentTopicIndex + 1} — unlocks on next topic
+                    </h2>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {state.submittedSignalKind === "got_it"
+                        ? "Glad you're clear on this topic! Your confirmation is recorded anonymously."
+                        : "Your response is private. If this is just a small doubt, your name and count stay hidden from the room."}
+                    </p>
                   </div>
                 </div>
-                {studyGuideOpen ? (
-                  <ChevronUp className="h-5 w-5 text-[var(--text-secondary)]" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-5 w-5 text-[var(--text-secondary)]" aria-hidden="true" />
+              </section>
+            )}
+
+            {!state.hasSubmittedCurrentTopic && (
+              <section aria-label="Anonymous lecture pulse buttons" className="space-y-3.5">
+                <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Tap once — you get a <strong>7-second Cancel shield</strong> before anything is
+                  sent.
+                </p>
+
+                {activePresets.map((preset) => (
+                  <button
+                    key={`${preset.kind}-${preset.label}`}
+                    type="button"
+                    onClick={() => startSevenSecondTimer(preset.kind)}
+                    className={`flex min-h-[76px] w-full items-center gap-4 rounded-3xl bg-gradient-to-r ${getButtonGradient(
+                      preset.tone
+                    )} px-5 py-4 text-left text-white shadow-xl transition active:scale-[0.99] hover:brightness-110`}
+                  >
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20">
+                      <PresetIcon kind={preset.kind} />
+                    </div>
+                    <div>
+                      <div className="text-lg font-extrabold">{preset.label}</div>
+                      <div className="text-xs text-white/90">{preset.subtitle}</div>
+                    </div>
+                  </button>
+                ))}
+              </section>
+            )}
+
+            {/* Expandable Private AI Topic Mastery Card (either from signal OR Auto-Pushed by Class Pulse) */}
+            {showStudyCard && (
+              <section className="glass-card overflow-hidden rounded-3xl border border-violet-500/50 shadow-2xl">
+                <button
+                  type="button"
+                  onClick={() => setStudyGuideOpen((prev) => !prev)}
+                  aria-expanded={studyGuideOpen}
+                  className="flex min-h-[56px] w-full items-center justify-between gap-3 bg-gradient-to-r from-indigo-600/25 via-violet-600/20 to-cyan-500/15 px-5 py-4 text-left"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="h-5 w-5 accent-cyan" aria-hidden="true" />
+                    <div>
+                      <div className="text-sm font-extrabold text-[var(--text-primary)]">
+                        {state.autoPushedStudyTopicIndex === state.currentTopicIndex &&
+                        !state.hasSubmittedCurrentTopic
+                          ? "Worked Example Pushed by Class Pulse"
+                          : "Private AI Topic Mastery Card"}
+                      </div>
+                      <div className="text-xs font-semibold accent-cyan">
+                        {state.subject} — {state.currentTopic?.title}
+                      </div>
+                    </div>
+                  </div>
+                  {studyGuideOpen ? (
+                    <ChevronUp className="h-5 w-5 text-[var(--text-secondary)]" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown
+                      className="h-5 w-5 text-[var(--text-secondary)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+
+                {studyGuideOpen && (
+                  <div className="space-y-4 p-5">
+                    {studyGuideLoading ? (
+                      <p className="text-xs font-bold accent-cyan">
+                        Building your plain-English summary &amp; textbook guide...
+                      </p>
+                    ) : studyGuide ? (
+                      <>
+                        <div>
+                          <div className="mb-1 flex items-center justify-between">
+                            <h3 className="text-xs font-extrabold uppercase tracking-wider accent-cyan">
+                              Plain-English Summary
+                            </h3>
+                            <span className="pill-violet rounded-full px-2 py-0.5 text-[10px] font-bold">
+                              {studyGuide.source === "gemini" ? "Gemini AI" : "Curated Guide"}
+                            </span>
+                          </div>
+                          <p className="text-sm leading-relaxed text-[var(--text-primary)]">
+                            {studyGuide.summary}
+                          </p>
+                        </div>
+
+                        <div className="elevated-card rounded-2xl p-3.5">
+                          <div className="text-xs font-bold accent-amber">Worked Intuition</div>
+                          <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                            {studyGuide.intuitionExample}
+                          </p>
+                        </div>
+
+                        <div>
+                          <h4 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                            Key Takeaways
+                          </h4>
+                          <ul className="mt-1.5 space-y-1.5 text-xs text-[var(--text-secondary)]">
+                            {studyGuide.keyTakeaways.map((tip, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                                <span>{tip}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div>
+                          <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider accent-indigo">
+                            <BookOpen className="h-4 w-4" aria-hidden="true" />
+                            <span>Standard Reference Textbooks</span>
+                          </div>
+                          <div className="space-y-2">
+                            {studyGuide.textbooks.map((book, idx) => (
+                              <div key={idx} className="elevated-card rounded-2xl p-3">
+                                <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                                  {book.title}
+                                </div>
+                                <div className="text-[11px] font-bold accent-cyan">
+                                  {book.authors}
+                                </div>
+                                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                                  <strong>Recommended section:</strong> {book.chapterHint}
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                                  {book.whyItHelps}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
                 )}
-              </button>
-
-              {studyGuideOpen && (
-                <div className="space-y-4 p-5">
-                  {studyGuideLoading ? (
-                    <p className="text-xs font-semibold text-cyan-300">
-                      Building your plain-English summary &amp; textbook guide...
-                    </p>
-                  ) : studyGuide ? (
-                    <>
-                      <div>
-                        <div className="mb-1 flex items-center justify-between">
-                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">
-                            Plain-English Summary
-                          </h3>
-                          <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold text-violet-200">
-                            {studyGuide.source === "gemini" ? "Gemini AI" : "Curated Guide"}
-                          </span>
-                        </div>
-                        <p className="text-sm leading-relaxed text-[var(--text-primary)]">
-                          {studyGuide.summary}
-                        </p>
-                      </div>
-
-                      <div className="elevated-card rounded-2xl p-3.5">
-                        <div className="text-xs font-bold text-amber-300">Worked Intuition</div>
-                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                          {studyGuide.intuitionExample}
-                        </p>
-                      </div>
-
-                      <div>
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                          Key Takeaways
-                        </h4>
-                        <ul className="mt-1.5 space-y-1.5 text-xs text-[var(--text-secondary)]">
-                          {studyGuide.keyTakeaways.map((tip, idx) => (
-                            <li key={idx} className="flex items-start gap-2">
-                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                              <span>{tip}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div>
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-300">
-                          <BookOpen className="h-4 w-4" aria-hidden="true" />
-                          <span>Standard Reference Textbooks</span>
-                        </div>
-                        <div className="space-y-2">
-                          {studyGuide.textbooks.map((book, idx) => (
-                            <div key={idx} className="elevated-card rounded-2xl p-3">
-                              <div className="text-xs font-extrabold text-[var(--text-primary)]">
-                                {book.title}
-                              </div>
-                              <div className="text-[11px] font-medium text-cyan-300">
-                                {book.authors}
-                              </div>
-                              <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                                <strong>Recommended section:</strong> {book.chapterHint}
-                              </div>
-                              <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                                {book.whyItHelps}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          </section>
-        ) : (
-          /* 3 LARGE TACTILE STUDENT ACTION CARDS */
-          <section aria-label="Anonymous lecture pulse buttons" className="space-y-3.5">
-            <p className="text-xs font-semibold text-[var(--text-secondary)]">
-              Feeling stuck right now? Tap once — you get a <strong>7-second Cancel shield</strong>{" "}
-              before anything is sent.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => startSevenSecondTimer("lost")}
-              className="flex min-h-[76px] w-full items-center gap-4 rounded-3xl bg-gradient-to-r from-rose-600 via-pink-600 to-rose-500 px-5 py-4 text-left text-white shadow-xl shadow-rose-500/25 transition active:scale-[0.99] hover:brightness-110"
-            >
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20">
-                <HelpCircle className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <div>
-                <div className="text-lg font-extrabold">I&apos;m Lost</div>
-                <div className="text-xs text-rose-100">
-                  Wait — I need this step re-explained simply
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => startSevenSecondTimer("fast")}
-              className="flex min-h-[76px] w-full items-center gap-4 rounded-3xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 px-5 py-4 text-left text-white shadow-xl shadow-amber-500/25 transition active:scale-[0.99] hover:brightness-110"
-            >
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20">
-                <Zap className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <div>
-                <div className="text-lg font-extrabold">Too Fast</div>
-                <div className="text-xs text-amber-50">
-                  Slow down the pace slightly before moving on
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => startSevenSecondTimer("example")}
-              className="flex min-h-[76px] w-full items-center gap-4 rounded-3xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 px-5 py-4 text-left text-white shadow-xl shadow-indigo-500/25 transition active:scale-[0.99] hover:brightness-110"
-            >
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20">
-                <Lightbulb className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <div>
-                <div className="text-lg font-extrabold">Need Example</div>
-                <div className="text-xs text-indigo-100">
-                  Show one concrete numerical or code walkthrough
-                </div>
-              </div>
-            </button>
-          </section>
+              </section>
+            )}
+          </div>
         )}
       </main>
+
+      <AppFooter />
 
       {/* Password-Protected Demo Admin Modal */}
       {demoModalOpen && (
@@ -812,11 +945,17 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
           aria-modal="true"
           aria-labelledby="demo-auth-title"
         >
-          <div className="glass-card w-full max-w-sm rounded-3xl border border-indigo-400/50 p-6 shadow-2xl">
+          <div
+            ref={demoDialogRef}
+            className="glass-card w-full max-w-sm rounded-3xl border border-indigo-500/50 p-6 shadow-2xl"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                <h2 id="demo-auth-title" className="text-base font-extrabold text-[var(--text-primary)]">
+                <Lock className="h-4 w-4 accent-cyan" aria-hidden="true" />
+                <h2
+                  id="demo-auth-title"
+                  className="text-base font-extrabold text-[var(--text-primary)]"
+                >
                   Authorized Demo Access
                 </h2>
               </div>
@@ -824,7 +963,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                 type="button"
                 onClick={() => setDemoModalOpen(false)}
                 aria-label="Close modal"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-white"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -842,7 +981,6 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                   id="demo-admin-password"
                   type="password"
                   required
-                  autoFocus
                   value={demoPassword}
                   onChange={(e) => setDemoPassword(e.target.value)}
                   placeholder="Enter demo admin password"
@@ -851,10 +989,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
               </div>
 
               {demoAuthError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-400/50 bg-rose-500/20 px-3 py-2 text-xs font-bold text-rose-200"
-                >
+                <div role="alert" className="pill-rose rounded-xl px-3 py-2 text-xs font-bold">
                   {demoAuthError}
                 </div>
               )}

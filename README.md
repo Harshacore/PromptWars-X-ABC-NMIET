@@ -49,12 +49,17 @@ In large offline college classrooms, students frequently get lost mid-lecture—
 * **Framework & Language:** Next.js 15 (App Router), React 19, TypeScript (`"strict": true`, `noImplicitAny`, `noUncheckedIndexedAccess`, `noUnusedLocals`)
 * **Styling & Accessibility:** Tailwind CSS v4, custom dark command-center + high-contrast light mode, WCAG AA contrast, `aria-live` regions, `role="dialog"`, `>= 44x44px` touch targets, `prefers-reduced-motion` support
 * **Real-Time Sync:** Native **Server-Sent Events (SSE)** (`/api/sessions/[code]/stream`) backed by `Map` / `Set` `O(1)` lookup and subscriber fan-out + TTL session eviction
-* **Validation & Security:** **Zod** strict request validation, security headers (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`), sliding-window IP rate limiting, constant-time `crypto.timingSafeEqual` password verification, `HttpOnly` + `SameSite=Strict` HMAC-SHA256 signed cookies
+* **Validation & Security:** **Zod** strict request validation, prompt-injection delimiter & control-token sanitization (`sanitizePromptField`), security headers (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`), sliding-window IP rate limiting across room creation, pulse voting, and demo auth, constant-time `crypto.timingSafeEqual` password verification, `HttpOnly` + `SameSite=Strict` HMAC-SHA256 signed cookies
+* **Adaptive Lecture Intelligence:**
+  * **Course Memory & Trap-Topic Warnings (`src/lib/course-memory.ts`):** Saves completed class history per subject, seeds Topic 1 with a 4-minute recap of prior flagged topics, exports portable Markdown course summaries, and flags recurring trap topics (2+ classes).
+  * **30-Second 1-Question Quick Check:** Broadcasts a single sanity-check MCQ over SSE and compares **Perceived Clarity** vs. **Verified Understanding** in the final report.
+  * **Context-Aware Lecture Presets & Auto-Rules:** Supports `Normal Lecture`, `Live Coding / Demo`, and `Exam Revision` presets, plus optional Auto Pause Nudge, Auto-Push Study Card, and 1-Click Copy Class Summary.
+  * **10-Second Split-Screen Interactive Demo:** Built directly into `/` via **Try Live Demo** for instant evaluation of the 7s Undo Ring and No-Shaming Shield.
 * **Google Services Integrated:**
-  1. **Google Gemini API (`@google/genai`):** Generates Private AI Topic Mastery Cards and the 4-Minute Next-Class Recap Plan using `gemini-2.5-flash` (with deterministic subject-aware fallback if `GEMINI_API_KEY` is unset).
+  1. **Google Gemini API (`@google/genai`):** Generates Private AI Topic Mastery Cards, Quick Check questions, and the 4-Minute Next-Class Recap Plan using `gemini-2.5-flash` with an 8s timeout and deterministic curated fallback if `GEMINI_API_KEY` is unset or slow.
   2. **Google Fonts (`next/font/google`):** Self-hosted `Plus Jakarta Sans` & `JetBrains Mono`.
   3. **Google Calendar Integration:** One-click deep link to schedule the 4-Minute Next-Class Recap Reminder directly in Google Calendar.
-* **Testing:** Vitest (`tests/privacy-shield.test.ts`, `tests/session-engine.test.ts`, `tests/api-routes.test.ts`).
+* **Testing:** Vitest (`tests/privacy-shield.test.ts`, `tests/session-engine.test.ts`, `tests/api-routes.test.ts`, `tests/ecc-features.test.ts` — 16 tests passing).
 
 ---
 

@@ -61,10 +61,10 @@ export function QrCodeCard({ code, compact = false }: QrCodeCardProps) {
     <div className="glass-card rounded-2xl p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <QrCode className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+          <QrCode className="h-4 w-4 accent-cyan" aria-hidden="true" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">Anonymous Student Join</h3>
         </div>
-        <span className="font-mono-code rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-bold tracking-widest text-indigo-300">
+        <span className="font-mono-code pill-indigo rounded-lg px-2.5 py-1 text-xs font-bold tracking-widest">
           {code}
         </span>
       </div>
@@ -123,7 +123,7 @@ export function QrCodeCard({ code, compact = false }: QrCodeCardProps) {
             href={`/join/${code}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-cyan-400/50 hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-cyan-500 hover:text-[var(--text-primary)]"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Open Student View</span>

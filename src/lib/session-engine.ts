@@ -1,16 +1,23 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { buildSubjectCourseMemory, normalizeSubjectKey } from "./course-memory";
 import { buildEndOfClassAnalytics, type RawTopicRecord } from "./difficulty-analytics";
-import { evaluatePrivacyShield } from "./privacy-shield";
+import { computeStrugglePct, evaluatePrivacyShield } from "./privacy-shield";
 import type {
+  AutoRulesConfig,
+  CourseClassRecord,
   DemoActionKind,
   EndOfClassAnalytics,
+  LectureType,
   MultiClassTrendEntry,
   PulsePoint,
+  QuickCheckAggregate,
+  QuickCheckQuestion,
   SessionPhase,
   SignalKind,
   StudentPublicState,
+  SubjectCourseMemory,
   TeacherPublicState,
   TeachingMode,
   TopicConfig,
@@ -19,9 +26,10 @@ import type {
 } from "./types";
 
 const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const SESSION_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours TTL eviction
+const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_STORED_SESSIONS = 40;
-const MAX_TRENDS = 15;
+const MAX_TRENDS = 20;
+const MAX_COURSE_RECORDS_PER_SUBJECT = 25;
 const MAX_PULSE_POINTS = 40;
 
 interface InternalSession {
@@ -29,6 +37,8 @@ interface InternalSession {
   code: string;
   subject: string;
   teachingMode: TeachingMode;
+  lectureType: LectureType;
+  autoRules: AutoRulesConfig;
   smallRoomScaling: boolean;
   phase: SessionPhase;
   createdAt: number;
@@ -39,9 +49,13 @@ interface InternalSession {
   joinedDevices: Set<string>;
   recentJoinBurst: number;
   pausedForExample: boolean;
+  autoPushedStudyTopicIndex: number | null;
   activeTopicSubmittedDevices: Map<string, SignalKind>;
+  activeTopicStrugglingDevices: Set<string>;
   activeTopicSignals: TopicSignals;
   completedTopicRecords: Map<number, RawTopicRecord>;
+  activeQuickCheck: QuickCheckQuestion | null;
+  quickCheckVotesByTopic: Map<number, Map<string, number>>;
   exitCheckVotesByDevice: Map<string, "clear" | number>;
   pulseHistory: PulsePoint[];
   endAnalytics: EndOfClassAnalytics | null;
@@ -49,12 +63,14 @@ interface InternalSession {
 
 interface PersistedSnapshot {
   trends: MultiClassTrendEntry[];
+  courseRecordsBySubject: Record<string, CourseClassRecord[]>;
 }
 
 interface GlobalStoreState {
   sessionsByCode: Map<string, InternalSession>;
   subscribersByCode: Map<string, Set<(payload: string) => void>>;
   trends: MultiClassTrendEntry[];
+  courseRecordsBySubject: Map<string, CourseClassRecord[]>;
   hydratedFromDisk: boolean;
 }
 
@@ -76,6 +92,7 @@ function getStore(): GlobalStoreState {
       sessionsByCode: new Map(),
       subscribersByCode: new Map(),
       trends: [],
+      courseRecordsBySubject: new Map(),
       hydratedFromDisk: false,
     };
   }
@@ -91,16 +108,23 @@ function getStore(): GlobalStoreState {
         if (Array.isArray(parsed.trends)) {
           store.trends = parsed.trends.slice(0, MAX_TRENDS);
         }
+        if (parsed.courseRecordsBySubject && typeof parsed.courseRecordsBySubject === "object") {
+          for (const [key, list] of Object.entries(parsed.courseRecordsBySubject)) {
+            if (Array.isArray(list)) {
+              store.courseRecordsBySubject.set(key, list.slice(0, MAX_COURSE_RECORDS_PER_SUBJECT));
+            }
+          }
+        }
       }
     } catch {
-      // Non-fatal: continue cleanly with empty trend history.
+      // Continue cleanly with empty history.
     }
   }
 
   return store;
 }
 
-function saveTrendsToDisk(trends: MultiClassTrendEntry[]): void {
+function saveStoreToDisk(store: GlobalStoreState): void {
   if (!shouldPersistToDisk()) return;
   try {
     const filePath = getPersistencePath();
@@ -108,10 +132,17 @@ function saveTrendsToDisk(trends: MultiClassTrendEntry[]): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    const payload: PersistedSnapshot = { trends: trends.slice(0, MAX_TRENDS) };
+    const courseObj: Record<string, CourseClassRecord[]> = {};
+    for (const [key, list] of store.courseRecordsBySubject.entries()) {
+      courseObj[key] = list.slice(0, MAX_COURSE_RECORDS_PER_SUBJECT);
+    }
+    const payload: PersistedSnapshot = {
+      trends: store.trends.slice(0, MAX_TRENDS),
+      courseRecordsBySubject: courseObj,
+    };
     fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), "utf8");
   } catch {
-    // Non-fatal on read-only serverless filesystems.
+    // Non-fatal on read-only filesystems.
   }
 }
 
@@ -120,6 +151,7 @@ export function resetStoreForTests(): void {
     sessionsByCode: new Map(),
     subscribersByCode: new Map(),
     trends: [],
+    courseRecordsBySubject: new Map(),
     hydratedFromDisk: true,
   };
 }
@@ -158,7 +190,7 @@ function evictExpiredSessions(store: GlobalStoreState, now = Date.now()): void {
 
 function appendPulsePoint(session: InternalSession, label: string): void {
   const totalJoined = session.joinedDevices.size;
-  const struggling = session.activeTopicSubmittedDevices.size;
+  const struggling = session.activeTopicStrugglingDevices.size;
   const intensity =
     totalJoined > 0 ? Math.min(100, Math.round((struggling / totalJoined) * 100)) : 0;
 
@@ -172,6 +204,64 @@ function appendPulsePoint(session: InternalSession, label: string): void {
   if (session.pulseHistory.length > MAX_PULSE_POINTS) {
     session.pulseHistory.splice(0, session.pulseHistory.length - MAX_PULSE_POINTS);
   }
+}
+
+function evaluateAutoRules(session: InternalSession): {
+  autoPauseNudgeActive: boolean;
+  autoPushedStudyTopicIndex: number | null;
+} {
+  const totalJoined = session.joinedDevices.size;
+  if (totalJoined === 0 || session.phase !== "live") {
+    return {
+      autoPauseNudgeActive: false,
+      autoPushedStudyTopicIndex: session.autoPushedStudyTopicIndex,
+    };
+  }
+
+  const fastPct = computeStrugglePct(totalJoined, session.activeTopicSignals.fast);
+  const examplePct = computeStrugglePct(totalJoined, session.activeTopicSignals.example);
+  const minThreshold = session.smallRoomScaling && totalJoined < 10 ? 2 : 3;
+
+  const autoPauseNudgeActive =
+    session.autoRules.autoPauseNudge &&
+    session.activeTopicSignals.fast >= minThreshold &&
+    fastPct >= 25;
+
+  let pushed = session.autoPushedStudyTopicIndex;
+  if (
+    session.autoRules.autoPushStudyCard &&
+    session.activeTopicSignals.example >= minThreshold &&
+    examplePct >= 20
+  ) {
+    pushed = session.currentTopicIndex;
+    session.autoPushedStudyTopicIndex = pushed;
+  }
+
+  return {
+    autoPauseNudgeActive,
+    autoPushedStudyTopicIndex: pushed,
+  };
+}
+
+function buildQuickCheckAggregate(session: InternalSession): QuickCheckAggregate | null {
+  const qc = session.activeQuickCheck;
+  if (!qc) return null;
+  const votes = session.quickCheckVotesByTopic.get(qc.topicIndex);
+  const totalAnswered = votes?.size ?? 0;
+  let correctCount = 0;
+  if (votes) {
+    for (const selected of votes.values()) {
+      if (selected === qc.correctIndex) correctCount += 1;
+    }
+  }
+  const accuracyPct =
+    totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 1000) / 10 : 0;
+  return {
+    topicIndex: qc.topicIndex,
+    totalAnswered,
+    correctCount,
+    accuracyPct,
+  };
 }
 
 function buildExitVoteCounts(session: InternalSession): Map<number, number> {
@@ -208,11 +298,13 @@ export function getTeacherPublicState(code: string): TeacherPublicState | null {
 
   const privacyShield = evaluatePrivacyShield({
     totalJoined: session.joinedDevices.size,
-    strugglingCount: session.activeTopicSubmittedDevices.size,
+    strugglingCount: session.activeTopicStrugglingDevices.size,
     signals: session.activeTopicSignals,
     currentTopicTitle,
     smallRoomScaling: session.smallRoomScaling,
   });
+
+  const autoState = evaluateAutoRules(session);
 
   let exitCheckClearVotes = 0;
   for (const choice of session.exitCheckVotesByDevice.values()) {
@@ -224,6 +316,8 @@ export function getTeacherPublicState(code: string): TeacherPublicState | null {
     code: session.code,
     subject: session.subject,
     teachingMode: session.teachingMode,
+    lectureType: session.lectureType,
+    autoRules: { ...session.autoRules },
     smallRoomScaling: session.smallRoomScaling,
     phase: session.phase,
     createdAt: session.createdAt,
@@ -233,6 +327,10 @@ export function getTeacherPublicState(code: string): TeacherPublicState | null {
     totalJoined: session.joinedDevices.size,
     recentJoinBurst: session.recentJoinBurst,
     pausedForExample: session.pausedForExample,
+    autoPauseNudgeActive: autoState.autoPauseNudgeActive,
+    autoPushedStudyTopicIndex: autoState.autoPushedStudyTopicIndex,
+    activeQuickCheck: session.activeQuickCheck,
+    quickCheckAggregate: buildQuickCheckAggregate(session),
     privacyShield,
     completedTopics: getCompletedTopicSnapshots(session),
     pulseHistory: [...session.pulseHistory],
@@ -256,10 +354,15 @@ export function getStudentPublicState(code: string, deviceId?: string | null): S
     ? session.exitCheckVotesByDevice.get(deviceId) ?? null
     : null;
 
+  const qc = session.activeQuickCheck;
+  const qcSelected =
+    qc && deviceId ? session.quickCheckVotesByTopic.get(qc.topicIndex)?.get(deviceId) ?? null : null;
+
   return {
     sessionId: session.sessionId,
     code: session.code,
     subject: session.subject,
+    lectureType: session.lectureType,
     phase: session.phase,
     currentTopicIndex: session.currentTopicIndex,
     currentTopic,
@@ -267,6 +370,27 @@ export function getStudentPublicState(code: string, deviceId?: string | null): S
     totalJoined: session.joinedDevices.size,
     hasSubmittedCurrentTopic: submittedSignalKind !== null,
     submittedSignalKind,
+    autoPushedStudyTopicIndex: session.autoPushedStudyTopicIndex,
+    activeQuickCheck: qc
+      ? {
+          topicIndex: qc.topicIndex,
+          topicTitle: qc.topicTitle,
+          question: qc.question,
+          options: qc.options,
+          source: qc.source,
+          launchedAt: qc.launchedAt,
+        }
+      : null,
+    hasSubmittedQuickCheck: qcSelected !== null,
+    quickCheckResult:
+      qc && qcSelected !== null
+        ? {
+            selectedIndex: qcSelected,
+            correctIndex: qc.correctIndex,
+            isCorrect: qcSelected === qc.correctIndex,
+            explanation: qc.explanation,
+          }
+        : null,
     hasSubmittedExitCheck: exitCheckChoice !== null,
     exitCheckChoice,
   };
@@ -321,6 +445,8 @@ export function subscribeToSession(
 export function createSession(params: {
   subject: string;
   teachingMode: TeachingMode;
+  lectureType?: LectureType;
+  autoRules?: AutoRulesConfig;
   smallRoomScaling?: boolean;
   topics: Array<{ title: string; hint?: string }>;
 }): TeacherPublicState {
@@ -340,6 +466,8 @@ export function createSession(params: {
     code,
     subject: params.subject,
     teachingMode: params.teachingMode,
+    lectureType: params.lectureType ?? "normal",
+    autoRules: params.autoRules ?? { autoPauseNudge: true, autoPushStudyCard: true },
     smallRoomScaling: Boolean(params.smallRoomScaling),
     phase: "live",
     createdAt: now,
@@ -350,9 +478,13 @@ export function createSession(params: {
     joinedDevices: new Set(),
     recentJoinBurst: 0,
     pausedForExample: false,
+    autoPushedStudyTopicIndex: null,
     activeTopicSubmittedDevices: new Map(),
-    activeTopicSignals: { lost: 0, fast: 0, example: 0 },
+    activeTopicStrugglingDevices: new Set(),
+    activeTopicSignals: { lost: 0, fast: 0, example: 0, got_it: 0 },
     completedTopicRecords: new Map(),
+    activeQuickCheck: null,
+    quickCheckVotesByTopic: new Map(),
     exitCheckVotesByDevice: new Map(),
     pulseHistory: [
       {
@@ -375,19 +507,32 @@ export function createSession(params: {
 
 export function updateSessionMode(
   code: string,
-  updates: { teachingMode?: TeachingMode; smallRoomScaling?: boolean }
+  updates: {
+    teachingMode?: TeachingMode;
+    lectureType?: LectureType;
+    smallRoomScaling?: boolean;
+    autoRules?: Partial<AutoRulesConfig>;
+  }
 ): TeacherPublicState | null {
   const store = getStore();
   const upper = code.toUpperCase();
   const session = store.sessionsByCode.get(upper);
   if (!session) return null;
 
-  if (updates.teachingMode) {
-    session.teachingMode = updates.teachingMode;
-  }
+  if (updates.teachingMode) session.teachingMode = updates.teachingMode;
+  if (updates.lectureType) session.lectureType = updates.lectureType;
   if (typeof updates.smallRoomScaling === "boolean") {
     session.smallRoomScaling = updates.smallRoomScaling;
   }
+  if (updates.autoRules) {
+    if (typeof updates.autoRules.autoPauseNudge === "boolean") {
+      session.autoRules.autoPauseNudge = updates.autoRules.autoPauseNudge;
+    }
+    if (typeof updates.autoRules.autoPushStudyCard === "boolean") {
+      session.autoRules.autoPushStudyCard = updates.autoRules.autoPushStudyCard;
+    }
+  }
+
   session.updatedAt = Date.now();
   broadcastSessionUpdate(upper);
   return getTeacherPublicState(upper);
@@ -460,11 +605,22 @@ export function submitSignal(params: {
   }
 
   session.activeTopicSubmittedDevices.set(params.deviceId, params.signal);
-  session.activeTopicSignals[params.signal] += 1;
+  if (params.signal === "got_it") {
+    session.activeTopicSignals.got_it = (session.activeTopicSignals.got_it ?? 0) + 1;
+  } else {
+    session.activeTopicStrugglingDevices.add(params.deviceId);
+    session.activeTopicSignals[params.signal] += 1;
+  }
   session.updatedAt = Date.now();
 
   const topicTitle = session.topics[session.currentTopicIndex]?.title ?? "Topic";
-  appendPulsePoint(session, `${topicTitle}: +1 ${params.signal}`);
+  appendPulsePoint(
+    session,
+    params.signal === "got_it"
+      ? `${topicTitle}: +1 positive confirmation`
+      : `${topicTitle}: +1 ${params.signal}`
+  );
+  evaluateAutoRules(session);
   broadcastSessionUpdate(upper);
 
   const studentState = getStudentPublicState(upper, params.deviceId);
@@ -483,8 +639,17 @@ function snapshotCurrentTopic(
   if (!config) return;
 
   const existing = session.completedTopicRecords.get(idx);
-  const strugglingCount = session.activeTopicSubmittedDevices.size;
+  const strugglingCount = session.activeTopicStrugglingDevices.size;
   const totalJoined = session.joinedDevices.size;
+
+  const qcVotes = session.quickCheckVotesByTopic.get(idx);
+  const qcAnswered = qcVotes?.size ?? 0;
+  let qcCorrect = 0;
+  if (qcVotes && session.activeQuickCheck?.topicIndex === idx) {
+    for (const choice of qcVotes.values()) {
+      if (choice === session.activeQuickCheck.correctIndex) qcCorrect += 1;
+    }
+  }
 
   const reasons = new Set<string>(existing?.flagReasons ?? []);
   if (explicitFlagReason) {
@@ -507,10 +672,13 @@ function snapshotCurrentTopic(
       lost: Math.max(existing?.signals.lost ?? 0, session.activeTopicSignals.lost),
       fast: Math.max(existing?.signals.fast ?? 0, session.activeTopicSignals.fast),
       example: Math.max(existing?.signals.example ?? 0, session.activeTopicSignals.example),
+      got_it: Math.max(existing?.signals.got_it ?? 0, session.activeTopicSignals.got_it ?? 0),
     },
     flaggedForReview,
     flagReasons: Array.from(reasons),
     exitCheckVotes: existing?.exitCheckVotes ?? 0,
+    quickCheckAnswered: Math.max(existing?.quickCheckAnswered ?? 0, qcAnswered),
+    quickCheckCorrect: Math.max(existing?.quickCheckCorrect ?? 0, qcCorrect),
   });
 }
 
@@ -542,7 +710,7 @@ export function checkInNextTopic(
 
   const shield = evaluatePrivacyShield({
     totalJoined: session.joinedDevices.size,
-    strugglingCount: session.activeTopicSubmittedDevices.size,
+    strugglingCount: session.activeTopicStrugglingDevices.size,
     signals: session.activeTopicSignals,
     currentTopicTitle: currentTitle,
     smallRoomScaling: session.smallRoomScaling,
@@ -570,8 +738,11 @@ export function checkInNextTopic(
   snapshotCurrentTopic(session, flagReason);
 
   session.pausedForExample = false;
+  session.autoPushedStudyTopicIndex = null;
+  session.activeQuickCheck = null;
   session.activeTopicSubmittedDevices.clear();
-  session.activeTopicSignals = { lost: 0, fast: 0, example: 0 };
+  session.activeTopicStrugglingDevices.clear();
+  session.activeTopicSignals = { lost: 0, fast: 0, example: 0, got_it: 0 };
   session.updatedAt = Date.now();
 
   if (session.currentTopicIndex < session.topics.length - 1) {
@@ -583,12 +754,73 @@ export function checkInNextTopic(
     return state ? { status: "advanced", teacherState: state } : null;
   }
 
-  // Final topic completed -> transition smoothly into the 60s Exit Check
   session.phase = "exit_check";
   appendPulsePoint(session, "Final topic checked in — Exit Check launched");
   broadcastSessionUpdate(upper);
   const state = getTeacherPublicState(upper);
   return state ? { status: "ready_for_exit_check", teacherState: state } : null;
+}
+
+export function setActiveQuickCheck(
+  code: string,
+  question: QuickCheckQuestion
+): TeacherPublicState | null {
+  const store = getStore();
+  const upper = code.toUpperCase();
+  const session = store.sessionsByCode.get(upper);
+  if (!session || session.phase !== "live") return null;
+
+  session.activeQuickCheck = question;
+  if (!session.quickCheckVotesByTopic.has(question.topicIndex)) {
+    session.quickCheckVotesByTopic.set(question.topicIndex, new Map());
+  }
+  session.updatedAt = Date.now();
+  appendPulsePoint(session, `Launched 30s Quick Check on ${question.topicTitle}`);
+  broadcastSessionUpdate(upper);
+  return getTeacherPublicState(upper);
+}
+
+export function submitQuickCheckVote(params: {
+  code: string;
+  deviceId: string;
+  topicIndex: number;
+  selectedIndex: number;
+}): { ok: true; studentState: StudentPublicState } | { ok: false; status: 404 | 409 | 400; error: string } {
+  const store = getStore();
+  const upper = params.code.toUpperCase();
+  const session = store.sessionsByCode.get(upper);
+  if (!session) {
+    return { ok: false, status: 404, error: "Class session not found" };
+  }
+  const qc = session.activeQuickCheck;
+  if (!qc || session.phase !== "live" || qc.topicIndex !== params.topicIndex) {
+    return { ok: false, status: 409, error: "Quick Check is no longer active for this topic" };
+  }
+  if (params.selectedIndex < 0 || params.selectedIndex >= qc.options.length) {
+    return { ok: false, status: 400, error: "Invalid option selected" };
+  }
+  if (!session.joinedDevices.has(params.deviceId)) {
+    session.joinedDevices.add(params.deviceId);
+  }
+
+  let votes = session.quickCheckVotesByTopic.get(qc.topicIndex);
+  if (!votes) {
+    votes = new Map();
+    session.quickCheckVotesByTopic.set(qc.topicIndex, votes);
+  }
+  if (votes.has(params.deviceId)) {
+    return { ok: false, status: 409, error: "Quick Check already answered for this topic" };
+  }
+
+  votes.set(params.deviceId, params.selectedIndex);
+  session.updatedAt = Date.now();
+  broadcastSessionUpdate(upper);
+
+  const studentState = getStudentPublicState(upper, params.deviceId);
+  if (!studentState) {
+    return { ok: false, status: 404, error: "Class session not found" };
+  }
+  return { ok: true, studentState };
 }
 
 export function launchExitCheck(code: string): TeacherPublicState | null {
@@ -602,6 +834,7 @@ export function launchExitCheck(code: string): TeacherPublicState | null {
   }
 
   snapshotCurrentTopic(session);
+  session.activeQuickCheck = null;
   session.phase = "exit_check";
   session.pausedForExample = false;
   session.updatedAt = Date.now();
@@ -675,7 +908,7 @@ export function endClass(code: string): TeacherPublicState | null {
         config,
         totalJoinedAtEnd: session.joinedDevices.size,
         strugglingCount: 0,
-        signals: { lost: 0, fast: 0, example: 0 },
+        signals: { lost: 0, fast: 0, example: 0, got_it: 0 },
         flaggedForReview: exitVotes > 0,
         flagReasons: exitVotes > 0 ? [`${exitVotes} students selected this in Exit Check`] : [],
         exitCheckVotes: exitVotes,
@@ -689,10 +922,11 @@ export function endClass(code: string): TeacherPublicState | null {
     session.endedAt = now;
     session.updatedAt = now;
     session.pausedForExample = false;
+    session.activeQuickCheck = null;
     session.endAnalytics = analytics;
 
-    // Clear active per-topic device locks for clean class closure.
     session.activeTopicSubmittedDevices.clear();
+    session.activeTopicStrugglingDevices.clear();
     session.exitCheckVotesByDevice.clear();
 
     const trendEntry: MultiClassTrendEntry = {
@@ -710,13 +944,51 @@ export function endClass(code: string): TeacherPublicState | null {
       trendEntry,
       ...store.trends.filter((t) => t.sessionId !== trendEntry.sessionId),
     ].slice(0, MAX_TRENDS);
-    saveTrendsToDisk(store.trends);
+
+    // Save Course Memory per Subject (unified-memory + Trap-Topic Instincts)
+    const subjectKey = normalizeSubjectKey(session.subject);
+    const courseRecord: CourseClassRecord = {
+      sessionId: session.sessionId,
+      code: session.code,
+      subject: session.subject,
+      endedAt: now,
+      totalJoined: session.joinedDevices.size,
+      overallUnderstandingPct: analytics.overallUnderstandingPct,
+      verifiedUnderstandingPct: analytics.verifiedUnderstandingPct,
+      hardestTopic: analytics.hardestTopicTitle,
+      flaggedTopicTitles: analytics.flaggedTopics.map((f) => f.title),
+      confusedTopics: analytics.topics
+        .filter((t) => t.strugglingCount > 0 || t.flaggedForReview)
+        .map((t) => ({
+          title: t.title,
+          strugglePct: t.strugglePct,
+          strugglingCount: t.strugglingCount,
+        })),
+    };
+    const existingList = store.courseRecordsBySubject.get(subjectKey) ?? [];
+    store.courseRecordsBySubject.set(
+      subjectKey,
+      [courseRecord, ...existingList.filter((r) => r.sessionId !== courseRecord.sessionId)].slice(
+        0,
+        MAX_COURSE_RECORDS_PER_SUBJECT
+      )
+    );
+
+    saveStoreToDisk(store);
 
     appendPulsePoint(session, "Class ended — Final report generated");
     broadcastSessionUpdate(upper);
   }
 
   return getTeacherPublicState(upper);
+}
+
+export function getSubjectCourseMemory(subject: string): SubjectCourseMemory | null {
+  const store = getStore();
+  const key = normalizeSubjectKey(subject);
+  if (!key) return null;
+  const records = store.courseRecordsBySubject.get(key) ?? [];
+  return buildSubjectCourseMemory(subject, records);
 }
 
 function ensureSyntheticDevices(session: InternalSession, count: number): string[] {
@@ -753,11 +1025,17 @@ function injectDemoSignals(session: InternalSession, signal: SignalKind, count: 
     const deviceId = eligible[i];
     if (!deviceId) break;
     session.activeTopicSubmittedDevices.set(deviceId, signal);
-    session.activeTopicSignals[signal] += 1;
+    if (signal === "got_it") {
+      session.activeTopicSignals.got_it = (session.activeTopicSignals.got_it ?? 0) + 1;
+    } else {
+      session.activeTopicStrugglingDevices.add(deviceId);
+      session.activeTopicSignals[signal] += 1;
+    }
   }
 
   const topicTitle = session.topics[session.currentTopicIndex]?.title ?? "Topic";
   appendPulsePoint(session, `Demo signal: +${count} ${signal} on ${topicTitle}`);
+  evaluateAutoRules(session);
 }
 
 export function executeDemoAction(code: string, action: DemoActionKind): TeacherPublicState | null {
@@ -796,7 +1074,6 @@ export function executeDemoAction(code: string, action: DemoActionKind): Teacher
       session.phase = "exit_check";
       session.exitCheckVotesByDevice.clear();
 
-      // Weight exit-check votes toward topics with prior struggle, plus some "clear" votes.
       const completed = Array.from(session.completedTopicRecords.values());
       const weightedTopic =
         completed.sort((a, b) => b.strugglingCount - a.strugglingCount)[0]?.config.index ??
@@ -819,8 +1096,11 @@ export function executeDemoAction(code: string, action: DemoActionKind): Teacher
     }
     case "reset_current_topic": {
       session.activeTopicSubmittedDevices.clear();
-      session.activeTopicSignals = { lost: 0, fast: 0, example: 0 };
+      session.activeTopicStrugglingDevices.clear();
+      session.activeTopicSignals = { lost: 0, fast: 0, example: 0, got_it: 0 };
       session.pausedForExample = false;
+      session.autoPushedStudyTopicIndex = null;
+      session.activeQuickCheck = null;
       appendPulsePoint(session, "Reset signals on current topic");
       break;
     }

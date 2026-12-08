@@ -16,6 +16,8 @@ export interface RawTopicRecord {
   flaggedForReview: boolean;
   flagReasons: string[];
   exitCheckVotes: number;
+  quickCheckAnswered?: number;
+  quickCheckCorrect?: number;
 }
 
 /**
@@ -49,7 +51,7 @@ export function assignDifficultyBand(score: number, maxScore: number): Difficult
 
 /**
  * Builds the End-of-Class difficulty dataset, ranked Flagged Topics side panel,
- * and overall understanding rate.
+ * and Perceived vs. Verified Understanding comparison.
  */
 export function buildEndOfClassAnalytics(
   rawTopics: RawTopicRecord[],
@@ -61,7 +63,14 @@ export function buildEndOfClassAnalytics(
   const prelim = rawTopics.map((item) => {
     const understandingCount = computeUnderstandingCount(item.totalJoinedAtEnd, item.strugglingCount);
     const strugglePct = computeStrugglePct(item.totalJoinedAtEnd, item.strugglingCount);
-    const flagged = item.flaggedForReview || item.strugglingCount > 0 || item.exitCheckVotes > 0;
+    const quickAnswered = item.quickCheckAnswered ?? 0;
+    const quickCorrect = item.quickCheckCorrect ?? 0;
+    const verifiedAccuracyPct =
+      quickAnswered > 0 ? Math.round((quickCorrect / quickAnswered) * 1000) / 10 : null;
+
+    const lowVerified = verifiedAccuracyPct !== null && verifiedAccuracyPct < 60;
+    const flagged =
+      item.flaggedForReview || item.strugglingCount > 0 || item.exitCheckVotes > 0 || lowVerified;
     const reasons = [...item.flagReasons];
 
     if (item.strugglingCount > 0 && reasons.length === 0) {
@@ -73,6 +82,9 @@ export function buildEndOfClassAnalytics(
       reasons.push(
         `${item.exitCheckVotes} student${item.exitCheckVotes === 1 ? "" : "s"} picked this in the 60s Exit Check`
       );
+    }
+    if (lowVerified && verifiedAccuracyPct !== null) {
+      reasons.push(`Quick Check verified accuracy was ${verifiedAccuracyPct}% (< 60%)`);
     }
 
     const difficultyScore = computeTopicDifficultyScore({
@@ -94,6 +106,9 @@ export function buildEndOfClassAnalytics(
       flaggedForReview: flagged,
       flagReasons: Array.from(new Set(reasons)),
       exitCheckVotes: item.exitCheckVotes,
+      quickCheckAnswered: quickAnswered,
+      quickCheckCorrect: quickCorrect,
+      verifiedAccuracyPct,
       difficultyScore,
     };
   });
@@ -128,6 +143,11 @@ export function buildEndOfClassAnalytics(
   const overallUnderstandingPct =
     totalSlots > 0 ? Math.round((totalUnderstanding / totalSlots) * 1000) / 10 : 100;
 
+  const quickTotal = topics.reduce((sum, t) => sum + t.quickCheckAnswered, 0);
+  const quickCorrectTotal = topics.reduce((sum, t) => sum + t.quickCheckCorrect, 0);
+  const verifiedUnderstandingPct =
+    quickTotal > 0 ? Math.round((quickCorrectTotal / quickTotal) * 1000) / 10 : null;
+
   return {
     topics,
     flaggedTopics,
@@ -135,6 +155,9 @@ export function buildEndOfClassAnalytics(
     exitCheckTotalVotes,
     exitCheckClearVotes: Math.max(0, exitCheckClearVotes),
     overallUnderstandingPct,
+    perceivedClarityPct: overallUnderstandingPct,
+    verifiedUnderstandingPct,
+    quickCheckTotalResponses: quickTotal,
   };
 }
 

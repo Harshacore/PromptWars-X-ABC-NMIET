@@ -9,6 +9,7 @@ declare global {
     | {
         auth: SlidingWindowRateLimiter;
         vote: SlidingWindowRateLimiter;
+        createSession: SlidingWindowRateLimiter;
       }
     | undefined;
 }
@@ -67,11 +68,16 @@ export class SlidingWindowRateLimiter {
   }
 }
 
-export function getRateLimiters(): { auth: SlidingWindowRateLimiter; vote: SlidingWindowRateLimiter } {
+export function getRateLimiters(): {
+  auth: SlidingWindowRateLimiter;
+  vote: SlidingWindowRateLimiter;
+  createSession: SlidingWindowRateLimiter;
+} {
   if (!globalThis.__pulseClassRateLimiters) {
     globalThis.__pulseClassRateLimiters = {
       auth: new SlidingWindowRateLimiter(5, 60_000),
       vote: new SlidingWindowRateLimiter(45, 60_000),
+      createSession: new SlidingWindowRateLimiter(15, 60_000),
     };
   }
   return globalThis.__pulseClassRateLimiters;

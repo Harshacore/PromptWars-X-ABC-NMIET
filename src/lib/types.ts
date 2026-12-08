@@ -1,12 +1,26 @@
 export type TeachingMode = "board" | "projector";
 
-export type SignalKind = "lost" | "fast" | "example";
+export type LectureType = "normal" | "coding" | "revision";
+
+export type SignalKind = "lost" | "fast" | "example" | "got_it";
 
 export type SessionPhase = "live" | "exit_check" | "ended";
 
 export type ClassStatusLevel = "on_track" | "watch" | "group_alert";
 
 export type DifficultyBand = "Easy" | "Medium" | "Hardest";
+
+export interface AutoRulesConfig {
+  autoPauseNudge: boolean;
+  autoPushStudyCard: boolean;
+}
+
+export interface LectureButtonPreset {
+  kind: SignalKind;
+  label: string;
+  subtitle: string;
+  tone: "rose" | "amber" | "indigo" | "emerald";
+}
 
 export interface TopicConfig {
   index: number;
@@ -18,6 +32,7 @@ export interface TopicSignals {
   lost: number;
   fast: number;
   example: number;
+  got_it?: number;
 }
 
 export interface PulsePoint {
@@ -25,6 +40,24 @@ export interface PulsePoint {
   intensity: number;
   totalSignals: number;
   label: string;
+}
+
+export interface QuickCheckQuestion {
+  topicIndex: number;
+  topicTitle: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  source: "gemini" | "curated";
+  launchedAt: number;
+}
+
+export interface QuickCheckAggregate {
+  topicIndex: number;
+  totalAnswered: number;
+  correctCount: number;
+  accuracyPct: number;
 }
 
 export interface PrivacyShieldView {
@@ -54,6 +87,9 @@ export interface TopicSnapshot {
   flaggedForReview: boolean;
   flagReasons: string[];
   exitCheckVotes: number;
+  quickCheckAnswered: number;
+  quickCheckCorrect: number;
+  verifiedAccuracyPct: number | null;
   difficultyScore: number;
   difficultyBand: DifficultyBand;
 }
@@ -76,6 +112,9 @@ export interface EndOfClassAnalytics {
   exitCheckTotalVotes: number;
   exitCheckClearVotes: number;
   overallUnderstandingPct: number;
+  perceivedClarityPct: number;
+  verifiedUnderstandingPct: number | null;
+  quickCheckTotalResponses: number;
 }
 
 export interface TextbookRecommendation {
@@ -120,11 +159,46 @@ export interface MultiClassTrendEntry {
   flaggedCount: number;
 }
 
+export interface CourseClassRecord {
+  sessionId: string;
+  code: string;
+  subject: string;
+  endedAt: number;
+  totalJoined: number;
+  overallUnderstandingPct: number;
+  verifiedUnderstandingPct: number | null;
+  hardestTopic: string | null;
+  flaggedTopicTitles: string[];
+  confusedTopics: Array<{
+    title: string;
+    strugglePct: number;
+    strugglingCount: number;
+  }>;
+}
+
+export interface SubjectCourseMemory {
+  subjectKey: string;
+  subjectName: string;
+  sessionCount: number;
+  lastEndedAt: number;
+  lastHardestTopic: string | null;
+  lastFlaggedTopics: string[];
+  trapTopics: Array<{
+    title: string;
+    occurrences: number;
+    avgStrugglePct: number;
+  }>;
+  recentClasses: CourseClassRecord[];
+  markdownSummary: string;
+}
+
 export interface TeacherPublicState {
   sessionId: string;
   code: string;
   subject: string;
   teachingMode: TeachingMode;
+  lectureType: LectureType;
+  autoRules: AutoRulesConfig;
   smallRoomScaling: boolean;
   phase: SessionPhase;
   createdAt: number;
@@ -134,6 +208,10 @@ export interface TeacherPublicState {
   totalJoined: number;
   recentJoinBurst: number;
   pausedForExample: boolean;
+  autoPauseNudgeActive: boolean;
+  autoPushedStudyTopicIndex: number | null;
+  activeQuickCheck: QuickCheckQuestion | null;
+  quickCheckAggregate: QuickCheckAggregate | null;
   privacyShield: PrivacyShieldView;
   completedTopics: TopicSnapshot[];
   pulseHistory: PulsePoint[];
@@ -147,6 +225,7 @@ export interface StudentPublicState {
   sessionId: string;
   code: string;
   subject: string;
+  lectureType: LectureType;
   phase: SessionPhase;
   currentTopicIndex: number;
   currentTopic: TopicConfig | null;
@@ -154,6 +233,15 @@ export interface StudentPublicState {
   totalJoined: number;
   hasSubmittedCurrentTopic: boolean;
   submittedSignalKind: SignalKind | null;
+  autoPushedStudyTopicIndex: number | null;
+  activeQuickCheck: Omit<QuickCheckQuestion, "correctIndex" | "explanation"> | null;
+  hasSubmittedQuickCheck: boolean;
+  quickCheckResult: {
+    selectedIndex: number;
+    correctIndex: number;
+    isCorrect: boolean;
+    explanation: string;
+  } | null;
   hasSubmittedExitCheck: boolean;
   exitCheckChoice: "clear" | number | null;
 }

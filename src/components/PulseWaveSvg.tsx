@@ -28,7 +28,7 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
 
   const coords = series.map((pt, idx) => {
     const x = padX + (idx / Math.max(1, series.length - 1)) * usableW;
-    // When privacy shield hides small counts, keep the wave gently calm (<18% height)
+    // When Privacy Shield hides small counts, keep the wave gently calm (<18% height)
     const rawIntensity = hideExactNumbers ? Math.min(18, Math.max(6, pt.intensity)) : pt.intensity;
     const clamped = Math.max(4, Math.min(100, rawIntensity));
     const y = padY + usableH - (clamped / 100) * usableH;
@@ -48,10 +48,15 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
 
   const palette =
     statusLevel === "group_alert"
-      ? { stroke: "#fb7185", stopA: "rgba(244,63,94,0.42)", stopB: "rgba(244,63,94,0.02)", badge: "text-rose-300" }
+      ? { stroke: "#e11d48", stopA: "rgba(244,63,94,0.38)", stopB: "rgba(244,63,94,0.02)", badge: "accent-rose" }
       : statusLevel === "watch"
-        ? { stroke: "#fbbf24", stopA: "rgba(245,158,11,0.36)", stopB: "rgba(245,158,11,0.02)", badge: "text-amber-300" }
-        : { stroke: "#2dd4bf", stopA: "rgba(20,184,166,0.34)", stopB: "rgba(6,182,212,0.02)", badge: "text-emerald-300" };
+        ? { stroke: "#d97706", stopA: "rgba(245,158,11,0.34)", stopB: "rgba(245,158,11,0.02)", badge: "accent-amber" }
+        : { stroke: "#0d9488", stopA: "rgba(20,184,166,0.32)", stopB: "rgba(6,182,212,0.02)", badge: "accent-emerald" };
+
+  // Never leak small individual event labels (e.g. "+1 lost") while Privacy Shield is active
+  const latestLabelDisplay = hideExactNumbers
+    ? "Shielded — class status calm"
+    : last.pt.label;
 
   return (
     <div className="glass-card rounded-2xl p-4 sm:p-5">
@@ -62,7 +67,7 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
             Live Class Pulse Seismograph
           </h3>
         </div>
-        <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-muted)]">
+        <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-0.5 text-xs font-semibold text-[var(--text-muted)]">
           {hideExactNumbers ? "Shielded calm wave" : "Elevated signal wave"}
         </span>
       </div>
@@ -80,7 +85,6 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
           </linearGradient>
         </defs>
 
-        {/* Subtle reference horizontal guide lines */}
         {[0.25, 0.5, 0.75].map((ratio) => {
           const gy = (padY + usableH * ratio).toFixed(1);
           return (
@@ -90,7 +94,7 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
               x2={width - padX}
               y1={gy}
               y2={gy}
-              stroke="rgba(148,163,184,0.14)"
+              stroke="rgba(148,163,184,0.22)"
               strokeDasharray="4 6"
             />
           );
@@ -114,11 +118,10 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
             fill={palette.stroke}
             opacity={idx === coords.length - 1 ? 1 : 0.75}
           >
-            <title>{item.pt.label}</title>
+            <title>{hideExactNumbers ? "Shielded class pulse" : item.pt.label}</title>
           </circle>
         ))}
 
-        {/* Pulsing halo on live head */}
         <circle
           cx={last.x}
           cy={last.y}
@@ -131,9 +134,9 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
         />
       </svg>
 
-      <div className="mt-2 flex items-center justify-between text-xs text-[var(--text-muted)]">
+      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
         <span>Session start</span>
-        <span>Latest event: {last.pt.label}</span>
+        <span>Latest event: {latestLabelDisplay}</span>
       </div>
     </div>
   );

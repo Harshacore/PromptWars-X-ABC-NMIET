@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   BarChart3,
   CalendarPlus,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
   Clock,
   Crown,
   Flame,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { saveLocalCourseRecord } from "@/lib/client-course-memory";
 import type { DifficultyBand, RecapPlanPayload, TeacherPublicState, TopicSnapshot } from "@/lib/types";
 
 interface EndOfClassDashboardProps {
@@ -25,25 +28,29 @@ function getBandMeta(band: DifficultyBand) {
     case "Hardest":
       return {
         barClass: "from-rose-500 via-pink-500 to-amber-400",
-        badgeClass: "border-rose-400/50 bg-rose-500/20 text-rose-200",
+        badgeClass: "pill-rose",
         Icon: Crown,
         label: "Hardest",
       };
     case "Medium":
       return {
         barClass: "from-amber-500 via-orange-400 to-yellow-300",
-        badgeClass: "border-amber-400/50 bg-amber-500/20 text-amber-200",
+        badgeClass: "pill-amber",
         Icon: AlertTriangle,
         label: "Medium",
       };
     default:
       return {
         barClass: "from-emerald-500 via-teal-400 to-cyan-400",
-        badgeClass: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200",
+        badgeClass: "pill-emerald",
         Icon: CheckCircle2,
         label: "Easy",
       };
   }
+}
+
+function formatJoinedStudentCount(count: number): string {
+  return `${count} joined ${count === 1 ? "student" : "students"}`;
 }
 
 export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
@@ -51,6 +58,30 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
   const [hoveredTopic, setHoveredTopic] = useState<TopicSnapshot | null>(null);
   const [recapPlan, setRecapPlan] = useState<RecapPlanPayload | null>(null);
   const [loadingPlan, setLoadingPlan] = useState(true);
+  const [summaryCopied, setSummaryCopied] = useState(false);
+
+  // Persist completed class record into client Course Memory for returning subjects
+  useEffect(() => {
+    if (!analytics) return;
+    saveLocalCourseRecord({
+      sessionId: state.sessionId,
+      code: state.code,
+      subject: state.subject,
+      endedAt: state.endedAt ?? Date.now(),
+      totalJoined: state.totalJoined,
+      overallUnderstandingPct: analytics.overallUnderstandingPct,
+      verifiedUnderstandingPct: analytics.verifiedUnderstandingPct,
+      hardestTopic: analytics.hardestTopicTitle,
+      flaggedTopicTitles: analytics.flaggedTopics.map((f) => f.title),
+      confusedTopics: analytics.topics
+        .filter((t) => t.strugglingCount > 0 || t.flaggedForReview)
+        .map((t) => ({
+          title: t.title,
+          strugglePct: t.strugglePct,
+          strugglingCount: t.strugglingCount,
+        })),
+    });
+  }, [analytics, state.code, state.endedAt, state.sessionId, state.subject, state.totalJoined]);
 
   useEffect(() => {
     let active = true;
@@ -67,7 +98,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
         }
       })
       .catch(() => {
-        // Non-fatal fallback handled gracefully below.
+        // Fallback handled gracefully.
       })
       .finally(() => {
         if (active) setLoadingPlan(false);
@@ -88,6 +119,43 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
     analytics.topics[0] ??
     null;
 
+  const buildMarkdownSummary = (): string => {
+    const lines = [
+      `# ${state.subject} — PulseClass+ Comprehension Report (Room ${state.code})`,
+      `- **Joined:** ${formatJoinedStudentCount(state.totalJoined)}`,
+      `- **Perceived Clarity:** ${analytics.perceivedClarityPct}%`,
+      analytics.verifiedUnderstandingPct !== null
+        ? `- **Verified Understanding (Quick Check):** ${analytics.verifiedUnderstandingPct}% (${analytics.quickCheckTotalResponses} responses)`
+        : `- **Verified Understanding (Quick Check):** Not launched`,
+      `- **Hardest Topic:** ${analytics.hardestTopicTitle ?? "All Clear"}`,
+      "",
+      "## Flagged Topics to Re-Explain",
+      ...(analytics.flaggedTopics.length > 0
+        ? analytics.flaggedTopics.map(
+            (f) => `- **${f.title}** [${f.priority}] — ${f.reasons.join("; ")}`
+          )
+        : ["- None! All topics remained clear."]),
+    ];
+    if (recapPlan) {
+      lines.push(
+        "",
+        "## 4-Minute Next-Class Recap Plan",
+        ...recapPlan.steps.map((s) => `- **${s.minuteRange} (${s.focusTopic}):** ${s.action}`)
+      );
+    }
+    return lines.join("\n");
+  };
+
+  const handleCopySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(buildMarkdownSummary());
+      setSummaryCopied(true);
+      window.setTimeout(() => setSummaryCopied(false), 2200);
+    } catch {
+      setSummaryCopied(false);
+    }
+  };
+
   return (
     <section className="space-y-6" aria-label="End of class analytics and recap plan">
       {/* Top Summary Hero Banner */}
@@ -98,7 +166,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
         />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
+            <span className="pill-emerald inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               Class Completed • Locks Cleared
             </span>
@@ -107,20 +175,30 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
             </h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               Combining live lecture signals + 60-second exit check across{" "}
-              <strong>{state.totalJoined}</strong> joined students.
+              <strong>{formatJoinedStudentCount(state.totalJoined)}</strong>.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="elevated-card rounded-2xl px-4 py-2.5 text-center">
-              <div className="text-xs font-medium text-[var(--text-muted)]">Overall Understanding</div>
-              <div className="text-2xl font-extrabold text-emerald-400">
-                {analytics.overallUnderstandingPct}%
+              <div className="text-xs font-medium text-[var(--text-muted)]">Perceived Clarity</div>
+              <div className="text-2xl font-extrabold accent-emerald">
+                {analytics.perceivedClarityPct}%
+              </div>
+            </div>
+            <div className="elevated-card rounded-2xl px-4 py-2.5 text-center">
+              <div className="text-xs font-medium text-[var(--text-muted)]">
+                Verified Understanding
+              </div>
+              <div className="text-2xl font-extrabold accent-violet">
+                {analytics.verifiedUnderstandingPct !== null
+                  ? `${analytics.verifiedUnderstandingPct}%`
+                  : "—"}
               </div>
             </div>
             <div className="elevated-card rounded-2xl px-4 py-2.5 text-center">
               <div className="text-xs font-medium text-[var(--text-muted)]">Exit Check Votes</div>
-              <div className="text-2xl font-extrabold text-cyan-400">
+              <div className="text-2xl font-extrabold accent-cyan">
                 {analytics.exitCheckTotalVotes}
               </div>
             </div>
@@ -134,20 +212,20 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
         </div>
       </div>
 
-      {/* Two-Column Core Results: Main Difficulty Graph + Side Panel Flagged Topics */}
+      {/* Two-Column Core Results */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Main Interactive Graph */}
         <div className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-7">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <BarChart3 className="h-5 w-5 text-cyan-400" aria-hidden="true" />
+              <BarChart3 className="h-5 w-5 accent-cyan" aria-hidden="true" />
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 Topic Difficulty Breakdown
               </h3>
             </div>
             {analytics.hardestTopicTitle && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-rose-500/20 px-3 py-1 text-xs font-bold text-rose-200">
-                <Crown className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
+              <span className="pill-rose inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
+                <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                 Hardest: {analytics.hardestTopicTitle}
               </span>
             )}
@@ -176,8 +254,8 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
                   onClick={() => setHoveredTopic(topic)}
                   className={`group flex flex-col items-center rounded-2xl p-2 text-center transition ${
                     isSelected
-                      ? "bg-indigo-500/15 ring-2 ring-cyan-400/70"
-                      : "hover:bg-white/5"
+                      ? "bg-indigo-500/15 ring-2 ring-cyan-500/70"
+                      : "hover:bg-indigo-500/10"
                   }`}
                   aria-label={`Topic ${topic.index + 1}: ${topic.title}, difficulty ${topic.difficultyScore} out of 100, rated ${meta.label}`}
                 >
@@ -185,7 +263,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
                     {topic.difficultyScore}
                   </span>
 
-                  <div className="flex h-44 w-full max-w-[68px] items-end justify-center rounded-2xl bg-slate-900/50 p-1.5 ring-1 ring-white/10">
+                  <div className="flex h-44 w-full max-w-[68px] items-end justify-center rounded-2xl bg-slate-900/20 p-1.5 ring-1 ring-slate-400/25">
                     <div
                       className={`w-full rounded-xl bg-gradient-to-t ${meta.barClass} shadow-lg transition-all duration-500`}
                       style={{ height: `${barHeightPct}%` }}
@@ -193,7 +271,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
                   </div>
 
                   <span
-                    className={`mt-2.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
+                    className={`mt-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
                   >
                     <BandIcon className="h-3 w-3" aria-hidden="true" />
                     {meta.label}
@@ -207,26 +285,29 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
             })}
           </div>
 
-          {/* Interactive Hover / Focus Inspector Strip */}
           {activeInspection && (
             <div className="elevated-card mt-5 rounded-2xl p-4" aria-live="polite">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   Topic {activeInspection.index + 1}: {activeInspection.title}
                 </div>
-                <div className="text-xs font-semibold text-cyan-300">
-                  Understanding: {activeInspection.understandingCount}/{activeInspection.totalJoinedAtEnd} •
-                  Exit Votes: {activeInspection.exitCheckVotes}
+                <div className="text-xs font-bold accent-cyan">
+                  Understanding: {activeInspection.understandingCount}/
+                  {activeInspection.totalJoinedAtEnd} • Exit Votes:{" "}
+                  {activeInspection.exitCheckVotes}
+                  {activeInspection.verifiedAccuracyPct !== null
+                    ? ` • Quick Check: ${activeInspection.verifiedAccuracyPct}%`
+                    : ""}
                 </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
-                <span className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-200">
+              <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                <span className="pill-rose rounded-lg px-2.5 py-1 font-bold">
                   Lost: {activeInspection.signals.lost}
                 </span>
-                <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-200">
+                <span className="pill-amber rounded-lg px-2.5 py-1 font-bold">
                   Too Fast: {activeInspection.signals.fast}
                 </span>
-                <span className="rounded-lg bg-indigo-500/15 px-2.5 py-1 text-indigo-200">
+                <span className="pill-indigo rounded-lg px-2.5 py-1 font-bold">
                   Need Example: {activeInspection.signals.example}
                 </span>
               </div>
@@ -234,26 +315,26 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
           )}
         </div>
 
-        {/* Side Panel Alongside the Graph: Flagged Topics to Re-Explain */}
+        {/* Side Panel: Flagged Topics to Re-Explain */}
         <aside
           className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-5"
           aria-label="Flagged topics to re-explain"
         >
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Flag className="h-5 w-5 text-rose-400" aria-hidden="true" />
+              <Flag className="h-5 w-5 accent-rose" aria-hidden="true" />
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 Flagged Topics to Re-Explain
               </h3>
             </div>
-            <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-xs font-bold text-rose-200">
+            <span className="pill-rose rounded-full px-2.5 py-0.5 text-xs font-bold">
               {analytics.flaggedTopics.length} flagged
             </span>
           </div>
 
           {analytics.flaggedTopics.length === 0 ? (
             <div className="elevated-card rounded-2xl p-5 text-center">
-              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" aria-hidden="true" />
+              <CheckCircle2 className="mx-auto h-8 w-8 accent-emerald" aria-hidden="true" />
               <p className="mt-2 text-sm font-bold text-[var(--text-primary)]">
                 Zero Topics Flagged!
               </p>
@@ -266,15 +347,15 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
               {analytics.flaggedTopics.map((item) => {
                 const priorityStyle =
                   item.priority === "Critical"
-                    ? "border-rose-400/50 bg-rose-500/15 text-rose-200"
+                    ? "pill-rose"
                     : item.priority === "High"
-                      ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
-                      : "border-indigo-400/50 bg-indigo-500/15 text-indigo-200";
+                      ? "pill-amber"
+                      : "pill-indigo";
 
                 return (
                   <div
                     key={item.index}
-                    className="elevated-card rounded-2xl p-4 transition hover:border-cyan-400/40"
+                    className="elevated-card rounded-2xl p-4 transition hover:border-cyan-500/50"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -284,7 +365,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
                         <h4 className="text-sm font-bold text-[var(--text-primary)]">{item.title}</h4>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${priorityStyle}`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${priorityStyle}`}
                       >
                         <Flame className="h-3 w-3" aria-hidden="true" />
                         {item.priority}
@@ -294,7 +375,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
                     <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
                       {item.reasons.map((reason, idx) => (
                         <li key={idx} className="flex items-start gap-1.5">
-                          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-400" />
+                          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-500" />
                           <span>{reason}</span>
                         </li>
                       ))}
@@ -307,33 +388,53 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
         </aside>
       </div>
 
-      {/* Bottom Row: 4-Minute Next-Class Recap Plan + Multi-Class Trend */}
+      {/* Bottom Row: 4-Minute Recap + Copy Summary + Multi-Class Trend */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-violet-400" aria-hidden="true" />
+              <Sparkles className="h-5 w-5 accent-violet" aria-hidden="true" />
               <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 4-Minute Next-Class Recap Plan
               </h3>
               {recapPlan && (
-                <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-bold text-violet-200">
+                <span className="pill-violet rounded-full px-2.5 py-0.5 text-[11px] font-bold">
                   {recapPlan.source === "gemini" ? "Gemini AI" : "Smart Blueprint"}
                 </span>
               )}
             </div>
 
-            {recapPlan && (
-              <a
-                href={recapPlan.googleCalendarUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 px-3.5 py-2 text-xs font-bold text-white shadow-md transition hover:brightness-110"
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="pill-indigo inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition hover:brightness-95"
               >
-                <CalendarPlus className="h-4 w-4" aria-hidden="true" />
-                <span>Add Recap Reminder to Google Calendar</span>
-              </a>
-            )}
+                {summaryCopied ? (
+                  <>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    <span>Summary Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
+                    <span>Copy Class Summary</span>
+                  </>
+                )}
+              </button>
+
+              {recapPlan && (
+                <a
+                  href={recapPlan.googleCalendarUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 px-3.5 py-2 text-xs font-bold text-white shadow-md transition hover:brightness-110"
+                >
+                  <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+                  <span>Add Recap Reminder to Google Calendar</span>
+                </a>
+              )}
+            </div>
           </div>
 
           {loadingPlan ? (
@@ -344,7 +445,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {recapPlan.steps.map((step, idx) => (
                 <div key={idx} className="elevated-card rounded-2xl p-4">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold accent-cyan">
                     <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                     {step.minuteRange}
                   </div>
@@ -363,7 +464,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
         {/* Multi-Class Trend */}
         <div className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-5">
           <div className="mb-3 flex items-center gap-2">
-            <TrendingUp className="h-5 w-5 text-emerald-400" aria-hidden="true" />
+            <TrendingUp className="h-5 w-5 accent-emerald" aria-hidden="true" />
             <h3 className="text-lg font-bold text-[var(--text-primary)]">Multi-Class Trend</h3>
           </div>
 
@@ -387,7 +488,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <div className="text-sm font-extrabold text-emerald-400">
+                    <div className="text-sm font-extrabold accent-emerald">
                       {entry.avgUnderstandingPct}%
                     </div>
                     <div className="text-[11px] text-[var(--text-muted)]">
