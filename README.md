@@ -77,7 +77,7 @@ In large offline college classrooms, students frequently get lost mid-lecture—
    ```
 2. **Create `.env.local` (never commit this file):**
    ```env
-   DEMO_ADMIN_PASSWORD=Harsha@26040
+   DEMO_ADMIN_PASSWORD=your_secure_demo_admin_password
    GEMINI_API_KEY=your_optional_google_gemini_api_key
    SESSION_SIGNING_SECRET=replace_with_a_long_random_secret_string
    ```
@@ -104,7 +104,7 @@ Because PulseClass+ uses live **Server-Sent Events (SSE)** for real-time multi-d
 2. Go to [dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint** (or **Web Service**) and connect `https://github.com/Harshacore/PromptWars-X-ABC-NMIET`.
 3. Render automatically reads `render.yaml` (`buildCommand: npm ci --include=dev && npm run build`, `startCommand: npm run start`, `healthCheckPath: /api/health`).
 4. In Render **Environment Variables**, set:
-   * `DEMO_ADMIN_PASSWORD` = `Harsha@26040`
+   * `DEMO_ADMIN_PASSWORD` = *(set your strong secret password for the hidden Demo Admin drawer)*
    * `GEMINI_API_KEY` = *(your Gemini API key, optional — curated fallback works seamlessly without it)*
 5. Click **Deploy**, wait for the green `Live` badge, and test your public `https://` URL on both desktop and phone!
 
