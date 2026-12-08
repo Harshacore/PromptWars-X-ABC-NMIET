@@ -1,19 +1,10 @@
 "use client";
 
-import {
-  CheckCircle2,
-  HelpCircle,
-  Lightbulb,
-  Radio,
-  Shield,
-  Wrench,
-  Zap,
-} from "lucide-react";
+import { CheckCircle2, Radio, Shield, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DemoActionKind,
-  LectureButtonPreset,
   SignalKind,
   StudentPublicState,
   StudyGuidePayload,
@@ -26,6 +17,7 @@ import { CountdownRing } from "./student/CountdownRing";
 import { DemoAuthModal, DemoControlDrawer } from "./student/DemoAdminPanel";
 import { ExitCheckCard } from "./student/ExitCheckCard";
 import { QuickCheckCard } from "./student/QuickCheckCard";
+import { SignalButtonsGrid } from "./student/SignalButtonsGrid";
 import { StudyGuideCard } from "./student/StudyGuideCard";
 
 interface StudentRoomClientProps {
@@ -38,35 +30,13 @@ function getOrCreateDeviceId(): string {
   const storageKey = "pulseclass_device_id";
   try {
     const existing = localStorage.getItem(storageKey);
-    if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
-      return existing;
-    }
+    if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) return existing;
     const generated = `pc_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
     localStorage.setItem(storageKey, generated);
     return generated;
   } catch {
     return `pc_${Math.random().toString(36).slice(2, 18)}`;
   }
-}
-
-function getButtonGradient(tone: LectureButtonPreset["tone"]): string {
-  switch (tone) {
-    case "rose":
-      return "from-rose-600 via-pink-600 to-rose-500 shadow-rose-500/25";
-    case "amber":
-      return "from-amber-500 via-orange-500 to-amber-600 shadow-amber-500/25";
-    case "emerald":
-      return "from-emerald-600 via-teal-600 to-emerald-500 shadow-emerald-500/25";
-    default:
-      return "from-indigo-600 via-violet-600 to-purple-600 shadow-indigo-500/25";
-  }
-}
-
-function PresetIcon({ kind }: { kind: SignalKind }) {
-  if (kind === "fast") return <Zap className="h-7 w-7" aria-hidden="true" />;
-  if (kind === "example") return <Lightbulb className="h-7 w-7" aria-hidden="true" />;
-  if (kind === "got_it") return <CheckCircle2 className="h-7 w-7" aria-hidden="true" />;
-  return <HelpCircle className="h-7 w-7" aria-hidden="true" />;
 }
 
 /**
@@ -509,7 +479,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
           <CountdownRing secondsLeft={secondsLeft} onCancel={cancelPendingTimer} />
         ) : (
           <div className="space-y-4">
-            {state.hasSubmittedCurrentTopic && (
+            {state.hasSubmittedCurrentTopic ? (
               <section className="glass-card rounded-3xl border border-emerald-500/50 p-5 shadow-xl">
                 <div className="flex items-center gap-3">
                   <div className="pill-emerald flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
@@ -527,34 +497,11 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
                   </div>
                 </div>
               </section>
-            )}
-
-            {!state.hasSubmittedCurrentTopic && (
-              <section aria-label="Anonymous lecture pulse buttons" className="space-y-3.5">
-                <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Tap once — you get a <strong>7-second Cancel shield</strong> before anything is
-                  sent.
-                </p>
-
-                {activePresets.map((preset) => (
-                  <button
-                    key={`${preset.kind}-${preset.label}`}
-                    type="button"
-                    onClick={() => startSevenSecondTimer(preset.kind)}
-                    className={`flex min-h-[76px] w-full items-center gap-4 rounded-3xl bg-gradient-to-r ${getButtonGradient(
-                      preset.tone
-                    )} px-5 py-4 text-left text-white shadow-xl transition active:scale-[0.99] hover:brightness-110`}
-                  >
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20">
-                      <PresetIcon kind={preset.kind} />
-                    </div>
-                    <div>
-                      <div className="text-lg font-extrabold">{preset.label}</div>
-                      <div className="text-xs text-white/90">{preset.subtitle}</div>
-                    </div>
-                  </button>
-                ))}
-              </section>
+            ) : (
+              <SignalButtonsGrid
+                presets={activePresets}
+                onSelectSignal={startSevenSecondTimer}
+              />
             )}
 
             {showStudyCard && (

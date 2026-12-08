@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  AlertOctagon,
   ArrowRightCircle,
   HelpCircle,
   Laptop,
@@ -9,10 +8,8 @@ import {
   Monitor,
   PauseCircle,
   Radio,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Users,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -25,7 +22,9 @@ import { AppFooter } from "./PrivacyShieldModal";
 import { PulseWaveSvg } from "./PulseWaveSvg";
 import { QrCodeCard } from "./QrCodeCard";
 import { ThemeToggle } from "./ThemeToggle";
+import { BoardStatusCard } from "./teacher/BoardStatusCard";
 import { CheckInConfirmDialog } from "./teacher/CheckInConfirmDialog";
+import { ClassStrengthCard } from "./teacher/ClassStrengthCard";
 import { openPopOutFloatingHud, playAlertTone, syncFloatingWindowDom } from "./teacher/floating-hud";
 import { ProjectorHudBar } from "./teacher/ProjectorHudBar";
 import { TopicStepperNav } from "./teacher/TopicStepperNav";
@@ -33,14 +32,6 @@ import { TopicStepperNav } from "./teacher/TopicStepperNav";
 interface TeacherDashboardClientProps {
   initialState: TeacherPublicState;
 }
-
-const PRESENCE_DOT_COLORS = [
-  "bg-cyan-500",
-  "bg-indigo-500",
-  "bg-emerald-500",
-  "bg-violet-500",
-  "bg-sky-500",
-];
 
 /**
  * Adaptive Teacher Live Command Center supporting Board Analytics and Compact Projector HUD
@@ -186,7 +177,6 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
         ? "pill-amber"
         : "pill-emerald";
 
-  const visibleDotsCount = Math.min(48, state.totalJoined);
   const showCompactHud =
     state.phase !== "ended" && state.teachingMode === "projector" && !expandHudAnalytics;
 
@@ -398,110 +388,14 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
 
             <div className="grid gap-6 lg:grid-cols-12">
               <div className="space-y-6 lg:col-span-8">
-                <div
-                  role="status"
-                  aria-live={shield.isGroupAlert ? "assertive" : "polite"}
-                  className={`glass-card rounded-3xl border-2 p-6 shadow-2xl transition-colors duration-500 ${
-                    shield.isGroupAlert
-                      ? "border-rose-500/70"
-                      : shield.statusLevel === "watch"
-                        ? "border-amber-500/60"
-                        : "border-emerald-500/40"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <span
-                        className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-extrabold ${statusPillStyle}`}
-                      >
-                        {shield.isGroupAlert ? (
-                          <AlertOctagon className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                        )}
-                        <span>
-                          {shield.isGroupAlert
-                            ? "GROUP ALERT TRIGGERED"
-                            : shield.statusLevel === "watch"
-                              ? "WATCH THRESHOLD"
-                              : "NO-SHAMING SHIELD ACTIVE"}
-                        </span>
-                      </span>
-
-                      <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
-                        {shield.headline}
-                      </h2>
-                      <p className="mt-1.5 text-sm text-[var(--text-secondary)]">{shield.subtext}</p>
-
-                      {state.pausedForExample && (
-                        <div className="pill-amber mt-3 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold">
-                          <PauseCircle className="h-4 w-4" aria-hidden="true" />
-                          <span>
-                            Paused on Topic {state.currentTopicIndex + 1} for quick example
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="elevated-card rounded-2xl px-4 py-3 text-right">
-                      <div className="text-xs font-semibold text-[var(--text-muted)]">
-                        Active Topic ({state.currentTopicIndex + 1} of {state.topics.length})
-                      </div>
-                      <div className="text-lg font-extrabold accent-cyan">
-                        {currentTopic?.title ?? "Completed"}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-5">
-                    {shield.hideExactNumbers ? (
-                      <div className="elevated-card flex items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs">
-                        <span className="font-bold accent-emerald">
-                          Silence = Understanding active — individual &amp; small-group signals are
-                          privately protected with AI textbook cards.
-                        </span>
-                        <span className="shrink-0 font-bold text-[var(--text-muted)]">
-                          Small counts hidden
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between text-xs font-bold">
-                          <span className="accent-emerald">
-                            Understanding (Silent): {shield.visibleUnderstandingCount ?? 0} students
-                          </span>
-                          <span className="accent-rose">
-                            Requesting Clarity: {shield.visibleStrugglingCount ?? 0} students (
-                            {shield.strugglePctExact}%)
-                          </span>
-                        </div>
-                        <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-900/30">
-                          <div
-                            className="bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
-                            style={{ width: `${Math.max(0, 100 - shield.strugglePctExact)}%` }}
-                          />
-                          <div
-                            className="bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-500"
-                            style={{ width: `${shield.strugglePctExact}%` }}
-                          />
-                        </div>
-                        {shield.visibleSignals && (
-                          <div className="flex flex-wrap gap-2 text-xs">
-                            <span className="pill-rose rounded-lg px-2.5 py-1 font-bold">
-                              Lost / Clarity: {shield.visibleSignals.lost}
-                            </span>
-                            <span className="pill-amber rounded-lg px-2.5 py-1 font-bold">
-                              Too Fast: {shield.visibleSignals.fast}
-                            </span>
-                            <span className="pill-indigo rounded-lg px-2.5 py-1 font-bold">
-                              Need Example: {shield.visibleSignals.example}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <BoardStatusCard
+                  shield={shield}
+                  statusPillStyle={statusPillStyle}
+                  currentTopicIndex={state.currentTopicIndex}
+                  totalTopics={state.topics.length}
+                  currentTopicTitle={currentTopic?.title ?? "Completed"}
+                  pausedForExample={state.pausedForExample}
+                />
 
                 <PulseWaveSvg
                   points={state.pulseHistory}
@@ -511,51 +405,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
               </div>
 
               <div className="space-y-6 lg:col-span-4">
-                <div className="glass-card rounded-3xl p-5 shadow-xl">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Live Class Joining Strength
-                    </span>
-                    <Users className="h-4 w-4 accent-cyan" aria-hidden="true" />
-                  </div>
-
-                  <div className="mt-2 flex items-baseline gap-2" aria-live="polite">
-                    <span className="bg-gradient-to-r from-cyan-500 via-indigo-500 to-violet-500 bg-clip-text text-4xl font-extrabold text-transparent">
-                      {state.totalJoined}
-                    </span>
-                    <span className="text-sm font-bold text-[var(--text-secondary)]">
-                      Joined Live
-                    </span>
-                  </div>
-
-                  <div
-                    className="mt-4 flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
-                    aria-label={`${state.totalJoined} connected student devices`}
-                  >
-                    {state.totalJoined === 0 ? (
-                      <span className="text-xs text-[var(--text-muted)]">
-                        Presence dots appear here as students scan the QR code...
-                      </span>
-                    ) : (
-                      <>
-                        {Array.from({ length: visibleDotsCount }).map((_, idx) => (
-                          <span
-                            key={idx}
-                            className={`h-2.5 w-2.5 rounded-full ${
-                              PRESENCE_DOT_COLORS[idx % PRESENCE_DOT_COLORS.length]
-                            } shadow-sm animate-pulse-soft`}
-                          />
-                        ))}
-                        {state.totalJoined > visibleDotsCount && (
-                          <span className="pill-indigo ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold">
-                            +{state.totalJoined - visibleDotsCount}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-
+                <ClassStrengthCard totalJoined={state.totalJoined} />
                 <QrCodeCard code={state.code} />
               </div>
             </div>
