@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { TeacherPublicState } from "@/lib/types";
 import { QrCodeCard } from "../QrCodeCard";
+import { BentoGlowCard } from "../ui/BentoGlowCard";
 
 interface ProjectorHudBarProps {
   state: TeacherPublicState;
@@ -46,7 +47,12 @@ export function ProjectorHudBar({
 
   return (
     <section className="space-y-5" aria-label="Compact Laptop Presenter HUD">
-      <div className="glass-card rounded-3xl border-2 border-violet-500/40 p-4 shadow-2xl sm:p-5">
+      <BentoGlowCard
+        spotlight
+        interactive={false}
+        glowTone={shield.isGroupAlert ? "rose" : "violet"}
+        className="border-2 border-violet-500/45 p-4 sm:p-5"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <span
@@ -62,7 +68,7 @@ export function ProjectorHudBar({
               <span>{shield.headline}</span>
             </span>
 
-            <span className="pill-cyan inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold">
+            <span className="pill-cyan tabular-nums inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold">
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
               Class Strength: {state.totalJoined} Joined Live
             </span>
@@ -158,11 +164,11 @@ export function ProjectorHudBar({
             </button>
           </div>
         </div>
-      </div>
+      </BentoGlowCard>
 
       <div className="grid gap-5 md:grid-cols-2">
         <QrCodeCard code={state.code} compact />
-        <div className="glass-card flex flex-col justify-center rounded-2xl p-5">
+        <BentoGlowCard glowTone="indigo" className="flex flex-col justify-center p-5">
           <h2 className="text-sm font-bold text-[var(--text-primary)]">
             Uncluttered Slide &amp; Code Projection Mode
           </h2>
@@ -170,7 +176,7 @@ export function ProjectorHudBar({
             Click <strong>Pop-Out Mini Floating Window</strong> above to float a slim always-on HUD
             over PowerPoint, Google Slides, or VS Code. Expand full analytics anytime.
           </p>
-        </div>
+        </BentoGlowCard>
       </div>
     </section>
   );

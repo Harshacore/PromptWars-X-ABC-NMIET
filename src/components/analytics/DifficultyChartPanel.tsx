@@ -3,6 +3,7 @@
 import { AlertTriangle, BarChart3, CheckCircle2, Crown } from "lucide-react";
 import { useState } from "react";
 import type { DifficultyBand, EndOfClassAnalytics, TopicSnapshot } from "@/lib/types";
+import { BentoGlowCard } from "../ui/BentoGlowCard";
 
 interface DifficultyChartPanelProps {
   analytics: EndOfClassAnalytics;
@@ -48,7 +49,7 @@ export function DifficultyChartPanel({ analytics }: DifficultyChartPanelProps) {
     null;
 
   return (
-    <div className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-7">
+    <BentoGlowCard spotlight interactive={false} glowTone="indigo" className="p-5 sm:p-6 lg:col-span-7">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <BarChart3 className="h-5 w-5 accent-cyan" aria-hidden="true" />
@@ -64,13 +65,14 @@ export function DifficultyChartPanel({ analytics }: DifficultyChartPanelProps) {
         )}
       </div>
 
-      <ul
-        className="grid gap-4 pt-4"
-        style={{
-          gridTemplateColumns: `repeat(${Math.max(1, analytics.topics.length)}, minmax(0, 1fr))`,
-        }}
-        aria-label="Topic difficulty column chart"
-      >
+      <div className="overflow-x-auto pb-2">
+        <ul
+          className="grid gap-3 pt-4"
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(1, analytics.topics.length)}, minmax(78px, 1fr))`,
+          }}
+          aria-label="Topic difficulty column chart"
+        >
         {analytics.topics.map((topic) => {
           const meta = getBandMeta(topic.difficultyBand);
           const BandIcon = meta.Icon;
@@ -91,13 +93,13 @@ export function DifficultyChartPanel({ analytics }: DifficultyChartPanelProps) {
                 }`}
                 aria-label={`Topic ${topic.index + 1}: ${topic.title}, difficulty ${topic.difficultyScore} out of 100, rated ${meta.label}`}
               >
-                <span className="mb-1 text-xs font-extrabold text-[var(--text-primary)]">
+                <span className="tabular-nums mb-1 text-xs font-extrabold text-[var(--text-primary)]">
                   {topic.difficultyScore}
                 </span>
 
                 <div className="flex h-44 w-full max-w-[68px] items-end justify-center rounded-2xl bg-slate-900/20 p-1.5 ring-1 ring-slate-400/25">
                   <div
-                    className={`w-full rounded-xl bg-gradient-to-t ${meta.barClass} shadow-lg transition-all duration-500`}
+                    className={`w-full rounded-xl bg-gradient-to-t ${meta.barClass} shadow-lg transition-[height] duration-300`}
                     style={{ height: `${barHeightPct}%` }}
                   />
                 </div>
@@ -116,7 +118,8 @@ export function DifficultyChartPanel({ analytics }: DifficultyChartPanelProps) {
             </li>
           );
         })}
-      </ul>
+        </ul>
+      </div>
 
       {activeInspection && (
         <div className="elevated-card mt-5 rounded-2xl p-4" aria-live="polite">
@@ -145,6 +148,6 @@ export function DifficultyChartPanel({ analytics }: DifficultyChartPanelProps) {
           </div>
         </div>
       )}
-    </div>
+    </BentoGlowCard>
   );
 }

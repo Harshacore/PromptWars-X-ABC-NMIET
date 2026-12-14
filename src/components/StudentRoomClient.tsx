@@ -13,6 +13,7 @@ import { useSessionStream } from "@/lib/use-session-stream";
 import { LECTURE_PRESETS } from "@/lib/validators";
 import { AppFooter } from "./PrivacyShieldModal";
 import { ThemeToggle } from "./ThemeToggle";
+import { BentoGlowCard } from "./ui/BentoGlowCard";
 import { CountdownRing } from "./student/CountdownRing";
 import { DemoAuthModal, DemoControlDrawer } from "./student/DemoAdminPanel";
 import { ExitCheckCard } from "./student/ExitCheckCard";
@@ -397,35 +398,39 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
           onClose={() => setDemoDrawerOpen(false)}
         />
 
-        <section className="glass-card rounded-3xl p-5 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="pill-emerald inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
-              <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-              100% Anonymous • Zero Login
-            </span>
-            <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {state.totalJoined} in room
-            </span>
-          </div>
-
-          <h1 className="mt-3 text-xl font-extrabold text-[var(--text-primary)]">{state.subject}</h1>
-
-          {state.phase === "live" && state.currentTopic && (
-            <div className="pill-indigo mt-2 rounded-2xl px-4 py-3">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider">
-                Topic {state.currentTopicIndex + 1} of {state.topics.length}
-              </div>
-              <div className="mt-0.5 text-lg font-extrabold text-[var(--text-primary)]">
-                {state.currentTopic.title}
-              </div>
-              {state.currentTopic.hint && (
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {state.currentTopic.hint}
-                </p>
-              )}
+        <BentoGlowCard spotlight glowTone="indigo" className="p-5">
+          <section aria-label="Current lecture topic">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="pill-emerald inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
+                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                100% Anonymous • Zero Login
+              </span>
+              <span className="tabular-nums text-xs font-semibold text-[var(--text-muted)]">
+                {state.totalJoined} in room
+              </span>
             </div>
-          )}
-        </section>
+
+            <h1 className="mt-3 text-xl font-extrabold text-[var(--text-primary)]">
+              {state.subject}
+            </h1>
+
+            {state.phase === "live" && state.currentTopic && (
+              <div className="pill-indigo mt-2 rounded-2xl px-4 py-3">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider">
+                  Topic {state.currentTopicIndex + 1} of {state.topics.length}
+                </div>
+                <div className="mt-0.5 text-lg font-extrabold text-[var(--text-primary)]">
+                  {state.currentTopic.title}
+                </div>
+                {state.currentTopic.hint && (
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    {state.currentTopic.hint}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        </BentoGlowCard>
 
         {feedbackError && (
           <div role="alert" className="pill-rose rounded-2xl px-4 py-3 text-xs font-bold">

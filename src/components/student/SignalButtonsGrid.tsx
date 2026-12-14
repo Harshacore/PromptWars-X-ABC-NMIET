@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, HelpCircle, Lightbulb, Zap } from "lucide-react";
+import { CheckCircle2, ChevronRight, HelpCircle, Lightbulb, Zap } from "lucide-react";
 import type { LectureButtonPreset, SignalKind } from "@/lib/types";
 
 interface SignalButtonsGridProps {
@@ -43,17 +43,21 @@ export function SignalButtonsGrid({ presets, onSelectSignal }: SignalButtonsGrid
           key={`${preset.kind}-${preset.label}`}
           type="button"
           onClick={() => onSelectSignal(preset.kind)}
-          className={`flex min-h-[76px] w-full items-center gap-4 rounded-3xl bg-gradient-to-r ${getButtonGradient(
+          className={`bento-interactive group relative flex min-h-[76px] w-full items-center gap-4 overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-r ${getButtonGradient(
             preset.tone
-          )} px-5 py-4 text-left text-white shadow-xl transition active:scale-[0.99] hover:brightness-110`}
+          )} px-5 py-4 text-left text-white shadow-xl active:scale-[0.99] hover:brightness-110`}
         >
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/25 backdrop-blur-sm">
             <PresetIcon kind={preset.kind} />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-lg font-extrabold">{preset.label}</div>
             <div className="text-xs text-white/90">{preset.subtitle}</div>
           </div>
+          <ChevronRight
+            className="h-5 w-5 shrink-0 text-white/75 transition-transform duration-200 group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
         </button>
       ))}
     </section>

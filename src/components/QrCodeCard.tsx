@@ -3,6 +3,7 @@
 import { Check, Copy, ExternalLink, QrCode } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
+import { BentoGlowCard } from "./ui/BentoGlowCard";
 
 interface QrCodeCardProps {
   code: string;
@@ -58,7 +59,7 @@ export function QrCodeCard({ code, compact = false }: QrCodeCardProps) {
   };
 
   return (
-    <div className="glass-card rounded-2xl p-4 sm:p-5">
+    <BentoGlowCard glowTone="indigo" className="p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <QrCode className="h-4 w-4 accent-cyan" aria-hidden="true" />
@@ -134,6 +135,6 @@ export function QrCodeCard({ code, compact = false }: QrCodeCardProps) {
           </span>
         </div>
       </div>
-    </div>
+    </BentoGlowCard>
   );
 }

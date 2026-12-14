@@ -2,6 +2,7 @@
 
 import { AlertOctagon, PauseCircle, ShieldCheck } from "lucide-react";
 import type { PrivacyShieldView } from "@/lib/types";
+import { BentoGlowCard } from "../ui/BentoGlowCard";
 
 interface BoardStatusCardProps {
   shield: PrivacyShieldView;
@@ -24,11 +25,18 @@ export function BoardStatusCard({
   currentTopicTitle,
   pausedForExample,
 }: BoardStatusCardProps) {
+  const glowTone = shield.isGroupAlert
+    ? "rose"
+    : shield.statusLevel === "watch"
+      ? "amber"
+      : "emerald";
+
   return (
-    <div
-      role="status"
-      aria-live={shield.isGroupAlert ? "assertive" : "polite"}
-      className={`glass-card rounded-3xl border-2 p-6 shadow-2xl transition-colors duration-500 ${
+    <BentoGlowCard
+      spotlight
+      interactive={false}
+      glowTone={glowTone}
+      className={`border-2 p-6 transition-colors duration-500 ${
         shield.isGroupAlert
           ? "border-rose-500/70"
           : shield.statusLevel === "watch"
@@ -36,6 +44,7 @@ export function BoardStatusCard({
             : "border-emerald-500/40"
       }`}
     >
+      <div role="status" aria-live={shield.isGroupAlert ? "assertive" : "polite"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <span
@@ -87,7 +96,7 @@ export function BoardStatusCard({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between text-xs font-bold">
+            <div className="tabular-nums flex flex-wrap items-center justify-between text-xs font-bold">
               <span className="accent-emerald">
                 Understanding (Silent): {shield.visibleUnderstandingCount ?? 0} students
               </span>
@@ -98,11 +107,11 @@ export function BoardStatusCard({
             </div>
             <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-900/30">
               <div
-                className="bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                className="bg-gradient-to-r from-emerald-500 to-teal-400 transition-[width] duration-300"
                 style={{ width: `${Math.max(0, 100 - shield.strugglePctExact)}%` }}
               />
               <div
-                className="bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-500"
+                className="bg-gradient-to-r from-amber-500 to-rose-500 transition-[width] duration-300"
                 style={{ width: `${shield.strugglePctExact}%` }}
               />
             </div>
@@ -122,6 +131,7 @@ export function BoardStatusCard({
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </BentoGlowCard>
   );
 }

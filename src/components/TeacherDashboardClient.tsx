@@ -183,7 +183,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
   return (
     <div className="relative min-h-screen overflow-hidden pb-6">
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b ${ambientAura} transition-colors duration-700`}
+        className={`pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b ${ambientAura} transition-colors duration-300`}
         aria-hidden="true"
       />
 

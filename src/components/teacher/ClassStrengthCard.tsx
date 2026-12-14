@@ -1,6 +1,7 @@
 "use client";
 
 import { Users } from "lucide-react";
+import { BentoGlowCard } from "../ui/BentoGlowCard";
 
 interface ClassStrengthCardProps {
   totalJoined: number;
@@ -21,7 +22,7 @@ export function ClassStrengthCard({ totalJoined }: ClassStrengthCardProps) {
   const visibleDotsCount = Math.min(48, totalJoined);
 
   return (
-    <div className="glass-card rounded-3xl p-5 shadow-xl">
+    <BentoGlowCard glowTone="cyan" className="p-5">
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
           Live Class Joining Strength
@@ -30,7 +31,7 @@ export function ClassStrengthCard({ totalJoined }: ClassStrengthCardProps) {
       </div>
 
       <div className="mt-2 flex items-baseline gap-2" aria-live="polite">
-        <span className="bg-gradient-to-r from-cyan-500 via-indigo-500 to-violet-500 bg-clip-text text-4xl font-extrabold text-transparent">
+        <span className="tabular-nums bg-gradient-to-r from-cyan-500 via-indigo-500 to-violet-500 bg-clip-text text-4xl font-extrabold text-transparent">
           {totalJoined}
         </span>
         <span className="text-sm font-bold text-[var(--text-secondary)]">Joined Live</span>
@@ -62,6 +63,6 @@ export function ClassStrengthCard({ totalJoined }: ClassStrengthCardProps) {
           </>
         )}
       </div>
-    </div>
+    </BentoGlowCard>
   );
 }

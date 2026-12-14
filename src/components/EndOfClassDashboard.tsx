@@ -139,25 +139,25 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="elevated-card rounded-2xl px-4 py-2.5 text-center">
+            <div className="elevated-card bento-interactive rounded-2xl px-4 py-2.5 text-center">
               <div className="text-xs font-medium text-[var(--text-muted)]">Perceived Clarity</div>
-              <div className="text-2xl font-extrabold accent-emerald">
+              <div className="tabular-nums text-2xl font-extrabold accent-emerald">
                 {analytics.perceivedClarityPct}%
               </div>
             </div>
-            <div className="elevated-card rounded-2xl px-4 py-2.5 text-center">
+            <div className="elevated-card bento-interactive rounded-2xl px-4 py-2.5 text-center">
               <div className="text-xs font-medium text-[var(--text-muted)]">
                 Verified Understanding
               </div>
-              <div className="text-2xl font-extrabold accent-violet">
+              <div className="tabular-nums text-2xl font-extrabold accent-violet">
                 {analytics.verifiedUnderstandingPct !== null
                   ? `${analytics.verifiedUnderstandingPct}%`
                   : "—"}
               </div>
             </div>
-            <div className="elevated-card rounded-2xl px-4 py-2.5 text-center">
+            <div className="elevated-card bento-interactive rounded-2xl px-4 py-2.5 text-center">
               <div className="text-xs font-medium text-[var(--text-muted)]">Exit Check Votes</div>
-              <div className="text-2xl font-extrabold accent-cyan">
+              <div className="tabular-nums text-2xl font-extrabold accent-cyan">
                 {analytics.exitCheckTotalVotes}
               </div>
             </div>
@@ -231,7 +231,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
           ) : recapPlan ? (
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {recapPlan.steps.map((step, idx) => (
-                <div key={idx} className="elevated-card rounded-2xl p-4">
+                <div key={idx} className="elevated-card bento-interactive rounded-2xl p-4">
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold accent-cyan">
                     <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                     {step.minuteRange}
@@ -263,7 +263,7 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
               {state.multiClassTrends.slice(0, 5).map((entry) => (
                 <div
                   key={entry.sessionId}
-                  className="elevated-card flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5"
+                  className="elevated-card bento-interactive flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5"
                 >
                   <div className="min-w-0">
                     <div className="truncate text-sm font-bold text-[var(--text-primary)]">

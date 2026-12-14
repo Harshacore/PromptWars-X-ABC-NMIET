@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Flag, Flame } from "lucide-react";
 import type { FlaggedTopicItem } from "@/lib/types";
+import { BentoGlowCard } from "../ui/BentoGlowCard";
 
 interface FlaggedTopicsPanelProps {
   flaggedTopics: FlaggedTopicItem[];
@@ -13,10 +14,8 @@ interface FlaggedTopicsPanelProps {
  */
 export function FlaggedTopicsPanel({ flaggedTopics }: FlaggedTopicsPanelProps) {
   return (
-    <aside
-      className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-5"
-      aria-label="Flagged topics to re-explain"
-    >
+    <BentoGlowCard glowTone="rose" interactive={false} className="p-5 sm:p-6 lg:col-span-5">
+      <aside aria-label="Flagged topics to re-explain">
       <div className="mb-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Flag className="h-5 w-5 accent-rose" aria-hidden="true" />
@@ -50,7 +49,7 @@ export function FlaggedTopicsPanel({ flaggedTopics }: FlaggedTopicsPanelProps) {
             return (
               <div
                 key={item.index}
-                className="elevated-card rounded-2xl p-4 transition hover:border-cyan-500/50"
+                className="elevated-card bento-interactive rounded-2xl p-4 hover:border-cyan-500/50"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -80,6 +79,7 @@ export function FlaggedTopicsPanel({ flaggedTopics }: FlaggedTopicsPanelProps) {
           })}
         </div>
       )}
-    </aside>
+      </aside>
+    </BentoGlowCard>
   );
 }

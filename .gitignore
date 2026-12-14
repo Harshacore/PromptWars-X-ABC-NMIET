@@ -37,6 +37,10 @@ yarn-error.log*
 *.sqlite
 *.sqlite3
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts

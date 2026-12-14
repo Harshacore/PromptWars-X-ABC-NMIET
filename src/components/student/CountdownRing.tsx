@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import { BentoGlowCard } from "../ui/BentoGlowCard";
 
 interface CountdownRingProps {
   secondsLeft: number;
@@ -22,12 +23,13 @@ export function CountdownRing({
   const ringOffset = ringCircumference * (1 - secondsLeft / totalSeconds);
 
   return (
-    <section
-      role="timer"
-      aria-live="polite"
-      className="glass-card flex flex-col items-center rounded-3xl p-6 text-center shadow-2xl"
-    >
-      <div className="relative flex h-28 w-28 items-center justify-center">
+    <BentoGlowCard spotlight interactive={false} glowTone="cyan" className="p-6 text-center">
+      <section role="timer" aria-live="polite" className="flex flex-col items-center">
+        <div className="relative flex h-28 w-28 items-center justify-center">
+          <div
+            className="pointer-events-none absolute inset-1 rounded-full bg-cyan-500/15 blur-md"
+            aria-hidden="true"
+          />
         <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
           <circle
             cx="50"
@@ -47,15 +49,15 @@ export function CountdownRing({
             strokeLinecap="round"
             strokeDasharray={ringCircumference}
             strokeDashoffset={ringOffset}
-            className="transition-all duration-700 ease-linear"
+            className="transition-[stroke-dashoffset] duration-300 ease-linear"
           />
         </svg>
-        <span className="font-mono-code absolute text-2xl font-extrabold accent-cyan">
+        <span className="font-mono-code tabular-nums absolute text-2xl font-extrabold accent-cyan">
           {secondsLeft}s
         </span>
       </div>
 
-      <h2 className="mt-3 text-lg font-extrabold text-[var(--text-primary)]">
+      <h2 className="tabular-nums mt-3 text-lg font-extrabold text-[var(--text-primary)]">
         Sending in {secondsLeft}s...
       </h2>
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -70,6 +72,7 @@ export function CountdownRing({
         <X className="h-4 w-4" aria-hidden="true" />
         <span>Cancel</span>
       </button>
-    </section>
+      </section>
+    </BentoGlowCard>
   );
 }

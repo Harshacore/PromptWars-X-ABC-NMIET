@@ -25,7 +25,7 @@ export function TopicStepperNav({
   return (
     <nav
       aria-label="Lecture topics timeline"
-      className="glass-card flex items-center gap-2 overflow-x-auto rounded-2xl p-3"
+      className="glass-card bento-dot-bg flex items-center gap-2 overflow-x-auto rounded-2xl p-3"
     >
       {topics.map((topic, idx) => {
         const isActive = phase === "live" && idx === currentTopicIndex;
@@ -36,9 +36,9 @@ export function TopicStepperNav({
           <div
             key={topic.index}
             aria-current={isActive ? "step" : undefined}
-            className={`flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+            className={`flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition duration-200 ${
               isActive
-                ? "border-cyan-500 bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-md"
+                ? "border-cyan-400 bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-lg shadow-cyan-500/20"
                 : isDone
                   ? "pill-emerald"
                   : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"

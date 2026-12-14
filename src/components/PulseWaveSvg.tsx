@@ -2,6 +2,7 @@
 
 import { Activity } from "lucide-react";
 import type { ClassStatusLevel, PulsePoint } from "@/lib/types";
+import { BentoGlowCard } from "./ui/BentoGlowCard";
 
 interface PulseWaveSvgProps {
   points: PulsePoint[];
@@ -58,8 +59,11 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
     ? "Shielded — class status calm"
     : last.pt.label;
 
+  const glowTone =
+    statusLevel === "group_alert" ? "rose" : statusLevel === "watch" ? "amber" : "emerald";
+
   return (
-    <div className="glass-card rounded-2xl p-4 sm:p-5">
+    <BentoGlowCard spotlight interactive={false} glowTone={glowTone} className="p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className={`h-4 w-4 ${palette.badge}`} aria-hidden="true" />
@@ -138,6 +142,6 @@ export function PulseWaveSvg({ points, statusLevel, hideExactNumbers }: PulseWav
         <span>Session start</span>
         <span>Latest event: {latestLabelDisplay}</span>
       </div>
-    </div>
+    </BentoGlowCard>
   );
 }

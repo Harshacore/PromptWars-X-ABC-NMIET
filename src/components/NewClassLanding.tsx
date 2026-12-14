@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   ArrowRight,
   Laptop,
   Monitor,
@@ -18,6 +19,7 @@ import type { AutoRulesConfig, LectureType, SubjectCourseMemory, TeachingMode } 
 import { AppFooter } from "./PrivacyShieldModal";
 import { SplitScreenDemoModal } from "./SplitScreenDemoModal";
 import { ThemeToggle } from "./ThemeToggle";
+import { BentoGlowCard } from "./ui/BentoGlowCard";
 import { CourseMemoryBanner } from "./landing/CourseMemoryBanner";
 import { SmartSettingsDrawer } from "./landing/SmartSettingsDrawer";
 import { type TopicDraft, TopicSequenceEditor } from "./landing/TopicSequenceEditor";
@@ -170,6 +172,10 @@ export function NewClassLanding() {
   return (
     <div className="relative min-h-screen overflow-hidden">
       <div
+        className="bento-mesh-bg pointer-events-none absolute inset-0 opacity-75"
+        aria-hidden="true"
+      />
+      <div
         className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-indigo-600/20 blur-3xl"
         aria-hidden="true"
       />
@@ -262,36 +268,64 @@ export function NewClassLanding() {
             </p>
           </div>
 
-          <div className="glass-card rounded-3xl p-4 shadow-xl lg:col-span-5">
-            <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-muted)]">
-              <span>Live Pulse Preview</span>
-              <span className="inline-flex items-center gap-1.5 font-bold accent-emerald">
+          <BentoGlowCard spotlight glowTone="cyan" className="p-5 lg:col-span-5">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text-muted)]">
+              <div className="flex items-center gap-2">
+                <span className="pill-cyan flex h-7 w-7 items-center justify-center rounded-lg">
+                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span>Live Pulse Bento Preview</span>
+              </div>
+              <span className="pill-emerald inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse-soft" />
                 Class Status: On Track
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="elevated-card rounded-xl p-2.5">
+            <div className="mt-3.5 grid grid-cols-3 gap-2.5">
+              <div className="elevated-card bento-interactive rounded-xl p-2.5">
                 <div className="text-[11px] text-[var(--text-muted)]">Joined Live</div>
-                <div className="text-lg font-extrabold accent-cyan">42</div>
+                <div className="tabular-nums text-lg font-extrabold accent-cyan">42</div>
               </div>
-              <div className="elevated-card rounded-xl p-2.5">
+              <div className="elevated-card bento-interactive rounded-xl p-2.5">
                 <div className="text-[11px] text-[var(--text-muted)]">Undo Shield</div>
-                <div className="text-lg font-extrabold accent-violet">7 sec</div>
+                <div className="tabular-nums text-lg font-extrabold accent-violet">7 sec</div>
               </div>
-              <div className="elevated-card rounded-xl p-2.5">
+              <div className="elevated-card bento-interactive rounded-xl p-2.5">
                 <div className="text-[11px] text-[var(--text-muted)]">Sync</div>
                 <div className="text-lg font-extrabold accent-emerald">SSE</div>
               </div>
             </div>
-          </div>
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Adaptive Telemetry
+              </span>
+              <svg
+                viewBox="0 0 120 22"
+                className="h-5 w-28 overflow-visible"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2 15 Q16 14 28 11 T56 12 T84 7 T118 10"
+                  fill="none"
+                  stroke="#06b6d4"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="118" cy="10" r="3" fill="#10b981" className="animate-pulse-soft" />
+              </svg>
+            </div>
+          </BentoGlowCard>
         </section>
 
         <form
           onSubmit={handleCreateClass}
-          className="glass-card rounded-3xl p-5 shadow-2xl sm:p-8"
+          className="glass-card relative overflow-hidden rounded-3xl p-5 sm:p-8"
           aria-label="New class setup wizard"
         >
+          <div
+            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/70 to-transparent"
+            aria-hidden="true"
+          />
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-5">
             <div>
               <h3 className="text-xl font-extrabold text-[var(--text-primary)]">New Class Setup</h3>
@@ -337,7 +371,7 @@ export function NewClassLanding() {
                 role="radio"
                 aria-checked={teachingMode === "board"}
                 onClick={() => setTeachingMode("board")}
-                className={`flex items-start gap-4 rounded-2xl border p-4 text-left transition ${
+                className={`bento-interactive flex items-start gap-4 rounded-2xl border p-4 text-left ${
                   teachingMode === "board"
                     ? "border-cyan-500 bg-gradient-to-br from-indigo-500/20 via-cyan-500/10 to-transparent ring-2 ring-cyan-500/40"
                     : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-indigo-400/50"
@@ -346,10 +380,17 @@ export function NewClassLanding() {
                 <div className="pill-indigo flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl">
                   <Monitor className="h-6 w-6" aria-hidden="true" />
                 </div>
-                <div>
-                  <span className="text-base font-extrabold text-[var(--text-primary)]">
-                    Board (Whiteboard / Blackboard)
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-base font-extrabold text-[var(--text-primary)]">
+                      Board (Whiteboard / Blackboard)
+                    </span>
+                    {teachingMode === "board" && (
+                      <span className="pill-cyan shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold">
+                        Selected
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                     Turns your main display into the Full Live Analytics Command Center with live
                     pulse wave, class strength dots, topic stepper, and alerts.
@@ -362,7 +403,7 @@ export function NewClassLanding() {
                 role="radio"
                 aria-checked={teachingMode === "projector"}
                 onClick={() => setTeachingMode("projector")}
-                className={`flex items-start gap-4 rounded-2xl border p-4 text-left transition ${
+                className={`bento-interactive flex items-start gap-4 rounded-2xl border p-4 text-left ${
                   teachingMode === "projector"
                     ? "border-violet-500 bg-gradient-to-br from-violet-500/20 via-fuchsia-500/10 to-transparent ring-2 ring-violet-500/40"
                     : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-violet-400/50"
@@ -371,10 +412,17 @@ export function NewClassLanding() {
                 <div className="pill-violet flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl">
                   <Laptop className="h-6 w-6" aria-hidden="true" />
                 </div>
-                <div>
-                  <span className="text-base font-extrabold text-[var(--text-primary)]">
-                    Laptop / Projector
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-base font-extrabold text-[var(--text-primary)]">
+                      Laptop / Projector
+                    </span>
+                    {teachingMode === "projector" && (
+                      <span className="pill-violet shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold">
+                        Selected
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                     Launches a sleek, compact On-Screen Presenter HUD bar + Pop-Out Mini Floating
                     Window so slides or your code IDE stay completely uncluttered.
