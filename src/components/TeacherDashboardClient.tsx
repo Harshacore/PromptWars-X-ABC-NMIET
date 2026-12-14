@@ -183,11 +183,16 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
   return (
     <div className="relative min-h-screen overflow-hidden pb-6">
       <div
+        className="bento-mesh-bg pointer-events-none absolute inset-0 opacity-70"
+        aria-hidden="true"
+      />
+      <div
         className={`pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b ${ambientAura} transition-colors duration-300`}
         aria-hidden="true"
       />
 
-      <header className="relative mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 pt-5 sm:px-6">
+      <header className="relative mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+        <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
         <div className="flex items-center gap-3">
           <Link
             href="/"
@@ -304,6 +309,7 @@ export function TeacherDashboardClient({ initialState }: TeacherDashboardClientP
             </>
           )}
           <ThemeToggle />
+        </div>
         </div>
       </header>
 

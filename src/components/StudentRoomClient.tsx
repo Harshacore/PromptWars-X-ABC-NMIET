@@ -339,11 +339,16 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
   return (
     <div className="relative min-h-screen overflow-hidden pb-6">
       <div
-        className="pointer-events-none absolute -top-28 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-indigo-500/20 blur-3xl"
+        className="bento-mesh-bg pointer-events-none absolute inset-0 opacity-70"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -top-28 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-indigo-500/25 blur-3xl"
         aria-hidden="true"
       />
 
-      <header className="relative mx-auto flex max-w-xl items-center justify-between px-4 pt-4">
+      <header className="relative mx-auto max-w-xl px-4 pt-4">
+        <div className="glass-card flex items-center justify-between rounded-2xl px-3.5 py-2.5">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -374,6 +379,7 @@ export function StudentRoomClient({ initialState }: StudentRoomClientProps) {
         </div>
 
         <ThemeToggle />
+        </div>
       </header>
 
       <main className="relative mx-auto mt-5 max-w-xl space-y-5 px-4">

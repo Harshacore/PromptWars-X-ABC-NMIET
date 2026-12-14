@@ -43,19 +43,23 @@ export function SignalButtonsGrid({ presets, onSelectSignal }: SignalButtonsGrid
           key={`${preset.kind}-${preset.label}`}
           type="button"
           onClick={() => onSelectSignal(preset.kind)}
-          className={`bento-interactive group relative flex min-h-[76px] w-full items-center gap-4 overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-r ${getButtonGradient(
+          className={`bento-interactive group relative flex min-h-[82px] w-full items-center gap-4 overflow-hidden rounded-3xl border border-white/20 bg-gradient-to-r ${getButtonGradient(
             preset.tone
           )} px-5 py-4 text-left text-white shadow-xl active:scale-[0.99] hover:brightness-110`}
         >
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/25 backdrop-blur-sm">
+          <span
+            className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent"
+            aria-hidden="true"
+          />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/30 backdrop-blur-md">
             <PresetIcon kind={preset.kind} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-lg font-extrabold">{preset.label}</div>
+            <div className="text-lg font-extrabold tracking-tight">{preset.label}</div>
             <div className="text-xs text-white/90">{preset.subtitle}</div>
           </div>
           <ChevronRight
-            className="h-5 w-5 shrink-0 text-white/75 transition-transform duration-200 group-hover:translate-x-0.5"
+            className="h-5 w-5 shrink-0 text-white/80 transition-transform duration-200 group-hover:translate-x-0.5"
             aria-hidden="true"
           />
         </button>

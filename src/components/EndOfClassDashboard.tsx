@@ -139,25 +139,37 @@ export function EndOfClassDashboard({ state }: EndOfClassDashboardProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="elevated-card bento-interactive rounded-2xl px-4 py-2.5 text-center">
+            <div className="elevated-card bento-interactive relative overflow-hidden rounded-2xl px-4 py-3 text-center">
+              <div
+                className="pointer-events-none absolute inset-x-3 top-0 h-0.5 rounded-full bg-emerald-500/70"
+                aria-hidden="true"
+              />
               <div className="text-xs font-medium text-[var(--text-muted)]">Perceived Clarity</div>
-              <div className="tabular-nums text-2xl font-extrabold accent-emerald">
+              <div className="tabular-nums mt-0.5 text-2xl font-extrabold accent-emerald">
                 {analytics.perceivedClarityPct}%
               </div>
             </div>
-            <div className="elevated-card bento-interactive rounded-2xl px-4 py-2.5 text-center">
+            <div className="elevated-card bento-interactive relative overflow-hidden rounded-2xl px-4 py-3 text-center">
+              <div
+                className="pointer-events-none absolute inset-x-3 top-0 h-0.5 rounded-full bg-violet-500/70"
+                aria-hidden="true"
+              />
               <div className="text-xs font-medium text-[var(--text-muted)]">
                 Verified Understanding
               </div>
-              <div className="tabular-nums text-2xl font-extrabold accent-violet">
+              <div className="tabular-nums mt-0.5 text-2xl font-extrabold accent-violet">
                 {analytics.verifiedUnderstandingPct !== null
                   ? `${analytics.verifiedUnderstandingPct}%`
                   : "—"}
               </div>
             </div>
-            <div className="elevated-card bento-interactive rounded-2xl px-4 py-2.5 text-center">
+            <div className="elevated-card bento-interactive relative overflow-hidden rounded-2xl px-4 py-3 text-center">
+              <div
+                className="pointer-events-none absolute inset-x-3 top-0 h-0.5 rounded-full bg-cyan-500/70"
+                aria-hidden="true"
+              />
               <div className="text-xs font-medium text-[var(--text-muted)]">Exit Check Votes</div>
-              <div className="tabular-nums text-2xl font-extrabold accent-cyan">
+              <div className="tabular-nums mt-0.5 text-2xl font-extrabold accent-cyan">
                 {analytics.exitCheckTotalVotes}
               </div>
             </div>
